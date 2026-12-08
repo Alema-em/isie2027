@@ -223,8 +223,11 @@ def run_belief(
                 carry.pop(z.zone_id, None)
 
             bel = beliefs[z.zone_id]
+            raw_here = (
+                raw_lanes[z.zone_id][s] if s < len(raw_lanes[z.zone_id]) else None
+            )
             if rep is None or rep[2] != 1 or rep[0] <= -100:
-                bel.predict(1)
+                bel.predict(1, count_link=(raw_here is not None))
             else:
                 t_obs, h_obs = rep[0], rep[1]
                 use_rh = True
@@ -237,10 +240,11 @@ def run_belief(
                 bel.update(t_obs, h_obs, use_rh=use_rh)
                 queried[z.zone_id] = False
                 fail_streak[z.zone_id] = 0
+            z.a, z.b = bel.a, bel.b
             if oracle_p_hat:
                 ph = max(0.01, p_loss)
             else:
-                ph = estimate_p_hat(raw_lanes[z.zone_id], lane, s)
+                ph = bel.p_hat
             states[z.zone_id] = ZoneState(
                 q=bel.q,
                 delta=bel.delta,

@@ -12,7 +12,7 @@ from typing import List
 from bajis import Action, BajisConfig, GatewayRuntime, ZoneState, schedule, evi, p_reply, inspection_gain
 from belief import ZoneBelief
 from cq_sweep import K_BUSY, excursion_runs
-from replay_compare import default_zones, estimate_p_hat, mask_lane, query_outcome
+from replay_compare import mask_lane, query_outcome
 from replay_heat import ROOT, load_heat
 
 OUT = ROOT / "figures" / "dht_heat_bajis_miss_diagnosis.csv"
@@ -45,12 +45,14 @@ def diagnose_one(lanes, raw, zones, p_loss, seed, excursion):
             else:
                 carry.pop(z.zone_id, None)
             bel = beliefs[z.zone_id]
+            raw_here = raw[z.zone_id][s] if s < len(raw[z.zone_id]) else None
             if rep is None or rep[2] != 1 or rep[0] <= -100:
-                bel.predict(1)
+                bel.predict(1, count_link=(raw_here is not None))
             else:
                 bel.update(rep[0], rep[1], use_rh=False)
                 queried[z.zone_id] = False
                 fail[z.zone_id] = 0
+            z.a, z.b = bel.a, bel.b
             states[z.zone_id] = ZoneState(
                 q=bel.q,
                 delta=bel.delta,
@@ -58,7 +60,7 @@ def diagnose_one(lanes, raw, zones, p_loss, seed, excursion):
                 q_at_last_obs=bel.q_at_last_obs,
                 query_fail_streak=fail[z.zone_id],
                 queried_since_obs=queried[z.zone_id],
-                p_hat=estimate_p_hat(raw[z.zone_id], lane, s),
+                p_hat=bel.p_hat,
             )
         for r in schedule(states, zones, cfg, rt):
             unmet[r.zone_id] = states[r.zone_id].unmet

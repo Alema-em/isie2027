@@ -28,7 +28,6 @@ from replay_compare import (
     ROOT,
     Sample,
     default_zones,
-    estimate_p_hat,
     load_rx,
     mask_lane,
     query_outcome,
@@ -151,14 +150,17 @@ def run_bajis(
             else:
                 carry.pop(z.zone_id, None)
             bel = beliefs[z.zone_id]
+            raw_here = raw[z.zone_id][s] if s < len(raw[z.zone_id]) else None
             if rep is None or rep[2] != 1 or rep[0] <= -100:
-                bel.predict(1)
+                # Physical silence ≠ Wi-Fi loss for p̂.
+                bel.predict(1, count_link=(raw_here is not None))
             else:
                 # Heat replay: temperature-only (paper must say so).
                 bel.update(rep[0], rep[1], use_rh=False)
                 queried[z.zone_id] = False
                 fail[z.zone_id] = 0
-            ph = estimate_p_hat(raw[z.zone_id], lane, s)
+            # Online a,b feed the scheduler gain; online p̂ feeds EVI.
+            z.a, z.b = bel.a, bel.b
             states[z.zone_id] = ZoneState(
                 q=bel.q,
                 delta=bel.delta,
@@ -166,7 +168,7 @@ def run_bajis(
                 q_at_last_obs=bel.q_at_last_obs,
                 query_fail_streak=fail[z.zone_id],
                 queried_since_obs=queried[z.zone_id],
-                p_hat=ph,
+                p_hat=bel.p_hat,
             )
         for r in schedule(states, zones, cfg, rt):
             unmet[r.zone_id] = states[r.zone_id].unmet

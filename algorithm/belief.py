@@ -44,6 +44,20 @@ class ZoneBelief:
     q_at_last_obs: float = 0.1
     normal: Optional[Gaussian2] = None
     excursion: Optional[Gaussian2] = None
+    # --- online link + drift learning (Dirichlet / Beta priors) ---
+    learn_online: bool = True
+    link_trials: float = 0.0
+    link_losses: float = 0.0
+    p_hat: float = 0.05
+    # soft transition counts; prior mass keeps a,b near placeholders until data arrives
+    ab_prior_strength: float = 30.0
+    a_prior: float = 0.05
+    b_prior: float = 0.20
+    n00: float = 0.0
+    n01: float = 0.0
+    n10: float = 0.0
+    n11: float = 0.0
+    _last_seq: Optional[int] = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.normal is None:
@@ -51,6 +65,7 @@ class ZoneBelief:
         if self.excursion is None:
             self.excursion = Gaussian2(mu_t=33.0, mu_h=72.0)
         self.q_at_last_obs = self.q
+        self.p_hat = max(0.01, float(self.p_hat))
 
     @classmethod
     def from_params_file(
@@ -87,17 +102,68 @@ class ZoneBelief:
             q = self.a * (1.0 - q) + (1.0 - self.b) * q
         return clip01(q)
 
-    def predict(self, steps: int = 1) -> None:
-        """Missed observation(s): transition + age."""
+    def _refresh_ab(self) -> None:
+        """MAP a,b from soft transition counts + Dirichlet prior."""
+        s = max(1e-9, float(self.ab_prior_strength))
+        from0 = self.n00 + self.n01 + s
+        from1 = self.n11 + self.n10 + s
+        self.a = clip01((self.n01 + s * self.a_prior) / from0)
+        self.b = clip01((self.n10 + s * self.b_prior) / from1)
+        # keep away from 0/1 extremes for numerical stability
+        self.a = min(0.5, max(0.005, self.a))
+        self.b = min(0.5, max(0.005, self.b))
+
+    def _count_transition(self, q_prev: float, q_next: float) -> None:
+        q0 = clip01(q_prev)
+        q1 = clip01(q_next)
+        self.n00 += (1.0 - q0) * (1.0 - q1)
+        self.n01 += (1.0 - q0) * q1
+        self.n10 += q0 * (1.0 - q1)
+        self.n11 += q0 * q1
+        if self.learn_online:
+            self._refresh_ab()
+
+    def note_link_outcome(self, delivered: bool) -> None:
+        """One decision-step trial: delivered report vs miss (for p̂)."""
+        if not self.learn_online:
+            return
+        self.link_trials += 1.0
+        if not delivered:
+            self.link_losses += 1.0
+        self.p_hat = max(0.01, self.link_losses / max(1.0, self.link_trials))
+
+    def note_seq_gap(self, seq: int) -> None:
+        """Optional: fold device sequence gaps into the same p̂ estimate."""
+        if not self.learn_online:
+            self._last_seq = seq
+            return
+        if self._last_seq is not None and seq > self._last_seq + 1:
+            gap = seq - self._last_seq - 1
+            self.link_trials += float(gap)
+            self.link_losses += float(gap)
+            self.p_hat = max(0.01, self.link_losses / max(1.0, self.link_trials))
+        self._last_seq = seq
+
+    def predict(self, steps: int = 1, count_link: bool = True) -> None:
+        """Missed observation(s): transition + age.
+
+        count_link=False for physical silence (powered-off node): age the belief
+        but do not treat it as Wi-Fi loss in p̂ (keeps Query/EVI usable).
+        """
+        steps = max(0, steps)
         self.q = self._predict_q_only(self.q, steps)
-        self.delta += max(0, steps)
+        self.delta += steps
+        if steps > 0 and count_link:
+            self.note_link_outcome(delivered=False)
 
     def update(self, t: float, h: float, use_rh: bool = True) -> None:
         """Delivered packet: predict one step, then Bayes update; age -> 0.
 
         use_rh=False drops the humidity channel (sensor pegged at its ceiling).
+        Online: refresh p̂ and soft-count (a,b) from consecutive posteriors.
         """
         assert self.normal is not None and self.excursion is not None
+        q_prev = self.q
         q_prior = self._predict_q_only(self.q, 1)
         ll0 = self.normal.loglik(t, h, use_rh=use_rh)
         ll1 = self.excursion.loglik(t, h, use_rh=use_rh)
@@ -109,6 +175,10 @@ class ZoneBelief:
         self.q = clip01(p1 / (p0 + p1))
         self.q_at_last_obs = self.q
         self.delta = 0
+        self.note_link_outcome(delivered=True)
+        if self.learn_online:
+            # soft EM-style count between last posterior and new posterior
+            self._count_transition(q_prev, self.q)
 
     def peak(self) -> float:
         return max(self.q, 1.0 - self.q)

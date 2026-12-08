@@ -210,8 +210,11 @@ class Store:
         states = {}
         for k, zc in self.cfg["zones"].items():
             i = int(k)
-            zones.append(ZoneConfig(i, zc["name"], float(zc["w"]), a=float(zc["a"]), b=float(zc["b"])))
             bel = self.beliefs[i]
+            # Online a,b replace hand-set placeholders as data arrives.
+            zones.append(
+                ZoneConfig(i, zc["name"], float(zc["w"]), a=float(bel.a), b=float(bel.b))
+            )
             recent = [s for s in self.samples[i] if now - s["t"] <= float(self.cfg["decision_s"]) + 2]
             ok = [s for s in recent if s["read_ok"] == 1 and s["T"] > -100]
             if ok:
@@ -223,12 +226,18 @@ class Store:
                     use_rh = self.rh_sat[i] < 2
                 else:
                     self.rh_sat[i] = 0
+                last = ok[-1]
+                if "seq" in last:
+                    bel.note_seq_gap(int(last["seq"]))
                 bel.update(mean_t, mean_h, use_rh=use_rh)
                 self.queried[i] = False
                 self.fail[i] = 0
             else:
                 self.rh_sat[i] = 0
-                bel.predict(1)
+                # No sample this minute: count as link miss unless cause=dropped
+                # was the only traffic (still a miss for p̂). Physical unplug
+                # looks the same here; Query path still runs via delta / fail streak.
+                bel.predict(1, count_link=True)
             states[i] = ZoneState(
                 q=bel.q,
                 delta=bel.delta,
@@ -236,7 +245,7 @@ class Store:
                 q_at_last_obs=bel.q_at_last_obs,
                 query_fail_streak=self.fail[i],
                 queried_since_obs=self.queried[i],
-                p_hat=0.05,
+                p_hat=float(bel.p_hat),
             )
         rows = schedule(states, zones, cfg, self.rt)
         for r in rows:
