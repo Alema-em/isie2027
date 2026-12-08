@@ -1,6 +1,5 @@
-"""Online p̂ + (a,b) learning — small novelty inside the existing ladder.
+"""Online p̂ + (a,b) — ILLUSTRATION at fixed (q, δ), not a field experiment.
 
-Shows:
 1) Burn-in: p̂ tracks true Bernoulli loss; (a,b) move from the prior with soft counts.
 2) At equal (q, delta), higher p̂ → lower EVI → Query gate fails first on the lossy zone.
 
@@ -129,7 +128,7 @@ def main() -> None:
     assert abs(beliefs[1].p_hat - 0.1) < 0.08
     assert abs(beliefs[3].p_hat - 0.5) < 0.12
     print(f"wrote {OUT}")
-    print("OK: online p̂ tracks loss; at equal age, lossier zone is queried less.")
+    print("OK: illustration only — at fixed (q, delta), higher p-hat yields fewer Queries.")
 
 
 if __name__ == "__main__":

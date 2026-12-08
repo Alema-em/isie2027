@@ -188,7 +188,9 @@ class Store:
                     fieldnames=["utc", "zone_id", "seq", "boot_id", "T", "RH", "read_ok", "cause", "qid", "rssi"],
                 ).writerow({k: row[k] for k in ["utc", "zone_id", "seq", "boot_id", "T", "RH", "read_ok", "cause", "qid", "rssi"]})
             if drop:
-                # Still advance the decision clock so silence / Query can fire.
+                # Known ingress drop (gateway saw the packet, chose not to ingest):
+                # counts as link loss for p̂. Not the same as a missing node.
+                self.beliefs[z].note_link_outcome(delivered=False)
                 self._maybe_step()
                 return
             self.samples[z].append(row)
@@ -227,17 +229,18 @@ class Store:
                 else:
                     self.rh_sat[i] = 0
                 last = ok[-1]
+                # Live p̂ rule (no oracle): sequence gaps on arriving packets = loss.
+                # Mere absence of a report is ambiguous (Wi-Fi vs unplug) — do not
+                # update p̂ here. Completed failed query protocols also do not
+                # update p̂ (treated as silence; fail streak handles escalation).
                 if "seq" in last:
                     bel.note_seq_gap(int(last["seq"]))
-                bel.update(mean_t, mean_h, use_rh=use_rh)
+                bel.update(mean_t, mean_h, use_rh=use_rh, count_link=False)
                 self.queried[i] = False
                 self.fail[i] = 0
             else:
                 self.rh_sat[i] = 0
-                # No sample this minute: count as link miss unless cause=dropped
-                # was the only traffic (still a miss for p̂). Physical unplug
-                # looks the same here; Query path still runs via delta / fail streak.
-                bel.predict(1, count_link=True)
+                bel.predict(1, count_link=False)
             states[i] = ZoneState(
                 q=bel.q,
                 delta=bel.delta,

@@ -124,7 +124,12 @@ class ZoneBelief:
             self._refresh_ab()
 
     def note_link_outcome(self, delivered: bool) -> None:
-        """One decision-step trial: delivered report vs miss (for p̂)."""
+        """Explicit link trial (e.g. gateway saw a packet then dropped it).
+
+        Live rule: do **not** call this for ambiguous missing reports. Prefer
+        note_seq_gap on arrivals, and never inflate p̂ on a completed failed
+        query protocol (that is silence / node fault, handled by fail streak).
+        """
         if not self.learn_online:
             return
         self.link_trials += 1.0
@@ -133,14 +138,18 @@ class ZoneBelief:
         self.p_hat = max(0.01, self.link_losses / max(1.0, self.link_trials))
 
     def note_seq_gap(self, seq: int) -> None:
-        """Optional: fold device sequence gaps into the same p̂ estimate."""
+        """Live p̂ from sequence gaps: missing seq numbers = loss; this packet = trial."""
         if not self.learn_online:
             self._last_seq = seq
             return
-        if self._last_seq is not None and seq > self._last_seq + 1:
-            gap = seq - self._last_seq - 1
-            self.link_trials += float(gap)
-            self.link_losses += float(gap)
+        if self._last_seq is not None and seq >= self._last_seq + 1:
+            step = seq - self._last_seq
+            # one trial for this arrival; (step-1) losses for skipped seqs
+            self.link_trials += float(step)
+            self.link_losses += float(max(0, step - 1))
+            self.p_hat = max(0.01, self.link_losses / max(1.0, self.link_trials))
+        elif self._last_seq is None:
+            self.link_trials += 1.0
             self.p_hat = max(0.01, self.link_losses / max(1.0, self.link_trials))
         self._last_seq = seq
 
@@ -156,11 +165,14 @@ class ZoneBelief:
         if steps > 0 and count_link:
             self.note_link_outcome(delivered=False)
 
-    def update(self, t: float, h: float, use_rh: bool = True) -> None:
+    def update(
+        self, t: float, h: float, use_rh: bool = True, count_link: bool = True
+    ) -> None:
         """Delivered packet: predict one step, then Bayes update; age -> 0.
 
         use_rh=False drops the humidity channel (sensor pegged at its ceiling).
-        Online: refresh p̂ and soft-count (a,b) from consecutive posteriors.
+        count_link: if True, count a successful link trial (replay / synthetic).
+        Live gateway should pass count_link=False and use note_seq_gap instead.
         """
         assert self.normal is not None and self.excursion is not None
         q_prev = self.q
@@ -175,7 +187,8 @@ class ZoneBelief:
         self.q = clip01(p1 / (p0 + p1))
         self.q_at_last_obs = self.q
         self.delta = 0
-        self.note_link_outcome(delivered=True)
+        if count_link:
+            self.note_link_outcome(delivered=True)
         if self.learn_online:
             # soft EM-style count between last posterior and new posterior
             self._count_transition(q_prev, self.q)
