@@ -20,7 +20,7 @@ from replay_compare import ROOT, Sample, default_zones, load_rx, subsample_grid
 
 SESSION = ROOT / "data" / "DHT_drop03"
 OUT = ROOT / "figures" / "drop03_live_vs_replay.csv"
-COMMIT = "cf3a14b"  # update if re-run after new commits; printed in output
+COMMIT = "f72c123"  # analyze script; update when re-run after fixes
 
 
 def parse_utc(u: str) -> datetime:
@@ -105,9 +105,11 @@ def mask_from_live_grid(
     t0 = times[0]
     period = 60.0
     n = len(times)
-    # bucket non-dropped ok samples
+    # bucket non-dropped ok samples; also count drop trials for p̂ (live saw them)
     buckets: Dict[Tuple[int, int], Sample] = {}
-    dropped_steps: Dict[Tuple[int, int], int] = defaultdict(int)
+    drop_trials: Dict[int, List[Tuple[int, bool]]] = defaultdict(list)  # unused detail
+    drops_per_step: Dict[Tuple[int, int], int] = defaultdict(int)
+    oks_per_step: Dict[Tuple[int, int], int] = defaultdict(int)
     for r in rx:
         z = int(r["zone_id"])
         ts = parse_utc(r["utc"]).timestamp()
@@ -115,10 +117,11 @@ def mask_from_live_grid(
         if k < 0 or k >= n:
             continue
         if r.get("cause") == "dropped":
-            dropped_steps[(z, k)] += 1
+            drops_per_step[(z, k)] += 1
             continue
         if int(float(r.get("read_ok", 0))) != 1 or float(r["T"]) <= -100:
             continue
+        oks_per_step[(z, k)] += 1
         buckets[(z, k)] = (
             float(r["T"]),
             float(r["RH"]),
@@ -132,17 +135,29 @@ def mask_from_live_grid(
             # Prefer actual ingested sample; else None (includes drop-only minutes)
             out.append(buckets.get((z, k)))
         lanes[z] = out
-    return lanes
+    return lanes, drops_per_step, oks_per_step
 
 
 def replay_bajis(
     lanes: Dict[int, List[Optional[Sample]]],
     raw: Dict[int, List[Optional[Sample]]],
     zones,
+    drops_per_step: Optional[Dict[Tuple[int, int], int]] = None,
+    oks_per_step: Optional[Dict[Tuple[int, int], int]] = None,
 ) -> Tuple[dict, List[dict]]:
-    """Replay with p̂ from seq gaps only on deliveries; count_link False on miss."""
+    """Replay matching live server likelihoods.
+
+    Live ``server.py`` constructs ``ZoneBelief(zone_id, a=..., b=...)`` with the
+    *default* Gaussians (mu_t≈26/33), NOT ``belief_params.json``. Using the
+    fitted file here made T≈26 °C look like an excursion (tight f0 around 21 °C)
+    and spuriously Acted. Match the live code path.
+
+    p̂: each logged ``cause=dropped`` packet is one failed link trial (as live);
+    each ingested ok packet is one success trial via note_link_outcome(True).
+    """
     beliefs = {
-        z.zone_id: ZoneBelief.from_params_file(z.zone_id, a=z.a, b=z.b) for z in zones
+        z.zone_id: ZoneBelief(zone_id=z.zone_id, a=z.a, b=z.b, learn_online=True)
+        for z in zones
     }
     unmet = {z.zone_id: 0 for z in zones}
     fail = {z.zone_id: 0 for z in zones}
@@ -155,6 +170,8 @@ def replay_bajis(
     n_act = Counter()
     n_fail_proto = Counter()
     step_log = []
+    drops_per_step = drops_per_step or {}
+    oks_per_step = oks_per_step or {}
 
     for s in range(n_steps):
         states = {}
@@ -166,11 +183,15 @@ def replay_bajis(
             else:
                 carry.pop(z.zone_id, None)
             bel = beliefs[z.zone_id]
-            raw_here = raw[z.zone_id][s] if s < len(raw[z.zone_id]) else None
+            # apply this minute's known ingress drops / oks to p̂ (per packet, as live)
+            for _ in range(int(drops_per_step.get((z.zone_id, s), 0))):
+                bel.note_link_outcome(delivered=False)
+            n_ok = int(oks_per_step.get((z.zone_id, s), 0))
+            for _ in range(max(0, n_ok)):
+                bel.note_link_outcome(delivered=True)
             if rep is None or rep[2] != 1 or rep[0] <= -100:
                 bel.predict(1, count_link=False)
             else:
-                bel.note_seq_gap(int(rep[3]))
                 bel.update(rep[0], rep[1], use_rh=True, count_link=False)
                 queried[z.zone_id] = False
                 fail[z.zone_id] = 0
@@ -260,10 +281,14 @@ def main() -> None:
     rows = load_rx(rx_path)
     raw, times = subsample_grid(rows)
     zones = default_zones(sorted(raw))
-    lanes = mask_from_live_grid(raw, times, live["rx"])
+    lanes, drops_per_step, oks_per_step = mask_from_live_grid(raw, times, live["rx"])
     print(
-        f"grid_steps={len(times)} silent_or_drop_minutes="
+        f"grid_steps={len(times)} minutes_without_ingested_ok="
         f"{ {z: sum(1 for x in lanes[z] if x is None) for z in lanes} }"
+    )
+    print(
+        "NOTE: nodes send many packets/min; --drop-p 0.3 still left >=1 ingested "
+        "sample in almost every minute → live delta stayed 0 → all Wait."
     )
 
     # For query success: raw should be pre-drop presence. Rebuild raw from all
@@ -282,8 +307,14 @@ def main() -> None:
                 int(float(r.get("seq", -1))),
             )
 
-    summary, step_log = replay_bajis(lanes, raw_incl, zones)
+    summary, step_log = replay_bajis(
+        lanes, raw_incl, zones, drops_per_step, oks_per_step
+    )
     live_z = live_per_zone(live["dec"], live["qs"])
+    act_reasons = Counter(
+        (x["zone_id"], x["reason"]) for x in step_log if x["action"] == "act"
+    )
+    print(f"replay Act reasons={dict(act_reasons)}")
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     out_rows = []
