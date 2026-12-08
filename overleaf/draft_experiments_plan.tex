@@ -1,0 +1,43 @@
+% ===================== Experiments =====================
+\section{Experimental Setup}
+\label{sec:experiments}
+
+\subsection{Testbed}
+Each zone is an ESP32 with a DHT11 temperature and humidity module~\cite{dht11ds}. Three nodes report to a gateway on the same Wi-Fi network. The node samples every $5$\,s. The gateway decides every $60$\,s and writes every report and every decision to append-only files. Scores in the paper come from replaying those files with the full query protocol (10\,s timeout, $r=2$). The development disturbance session was received over HTTP by a laptop running an earlier copy of the scheduler, without query retries. The deployment host is the Raspberry~Pi, running the same module the replay imports. A weekend bring-up used one BME280 node. The normal likelihood $f_0$ is fitted on the quiet session from the Pi. The excursion likelihood $f_1$ is fitted on the development session, temperature only, because humidity there sat at the sensor ceiling. Detection numbers are computed on a separate Pi-hosted disturbance block, which is not used to fit either likelihood.
+
+\subsection{Sessions}
+The disturbance session and the quiet overnight session are separate folders. Mixing them would put heat events into the quiet baseline.
+\begin{itemize}
+  \item \textbf{Development disturbances (recorded).} Hot-mug heat on zones 1 and 2, one overlap, and three power-offs of zone 1. Times and peaks are in Table~\ref{tab:eventlog}. There was no reference meter. This session fits $f_1$ on temperature and is the event log in the paper. Its policy counts are not results.
+  \item \textbf{Quiet overnight (to be recorded).} No heater, no steam, no unplugging, left running for the hours actually collected. This trace is the DHT11 quiet baseline.
+  \item \textbf{Bring-up overnight (already stored).} One BME280 node, $10.5$\,h, $7{,}542$ packets, no sequence gaps and no failed reads. It checks the logger and the replay. It is not the DHT11 result.
+\end{itemize}
+An excursion is a logged heat window whose mean temperature is at least $30\,^\circ$C. A later interval with temperature below $30\,^\circ$C and relative humidity at or above $99\%$ is sensor saturation, and dispatches during it are counted separately for every policy. The breath check on zone 3 is not an excursion. Threshold limits are fitted on the first half of a quiet trace and scored on the second half.
+
+\begin{table*}[!t]
+\centering
+\caption{Event log, first DHT11 disturbance session (8 Dec 2026, UTC). Peaks are from the node under test. For a power-off, $T$ and RH are the last packet before silence. This is the measurement log, not a comparison of policies.}
+\label{tab:eventlog}
+\setlength{\tabcolsep}{4pt}
+\footnotesize
+\begin{tabular}{lllccl}
+\toprule
+UTC & Zone & What happened & $T$ ($^\circ$C) & RH (\%) & Silence \\
+\midrule
+22:30--22:52 & 1 & hands-off & 21.4--21.5 & 48.6--48.9 & -- \\
+22:45:58--22:49:33 & 3 & breath check, not an excursion & 23.3 & 75.4 & -- \\
+22:56--23:00 & 1 & mug heat & 40.8 & 100 & -- \\
+23:03--23:06 & 2 & mug heat & 43.8 & 100 & -- \\
+23:10--23:14 & 1 and 2 & both heated & 48.7 / 42.7 & 100 & -- \\
+23:19:10--23:21:06 & 1 & unplugged during heat & 40.4 & 100 & 116\,s \\
+23:21:51--23:23:48 & 1 & unplugged during heat & 38.1 & 100 & 117\,s \\
+23:27:03--23:28:58 & 1 & unplugged after the mug was removed & 21.5 & 100 & 115\,s \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Replay}
+Replay keeps one report per zone per decision step, then drops reports with Bernoulli loss at $p\in\{0.1,0.3,0.5\}$ or with Gilbert--Elliott burst loss. A query attempt succeeds with probability $1-p$. On success it delivers the reading the node actually took. Each policy sees the same loss draws. The inspector, including periodic polling, stays busy for $K$ steps after an Act. An excursion counts once, from onset to the end of the labelled run.
+
+\subsection{What is compared}
+Threshold with no query, threshold plus a communication-loss watchdog ($T_{\mathrm{wd}}=2$ steps), threshold plus a query when the last reading is older than one step, periodic polling at a matched query rate, and the Wait/Query/Act rule. Ablations are $n_f=1$ against $n_f=2$ on quiet data, and, on disturbance data, the rule with Query removed and the rule with the silence term removed. Metrics are failed query protocols, false dispatches, missed excursions, and detection delay in decision steps.

@@ -1,0 +1,7 @@
+% ===================== Conclusion =====================
+\section{Conclusion}
+\label{sec:conclusion}
+
+We presented a deployable Wait/Query/Act ladder for multi-zone industrial monitoring under a single scarce inspector and lossy MQTT links. Query is treated as an information action via expected value of information, not as a soft repair, and a short retry protocol separates packet loss from node faults. On a quiet overnight baseline with injected loss, failed query protocols matched the $p^{r+1}$ prediction and the two-protocol Act rule produced no false dispatches in replay of a $5.25$\,h quiet baseline at $p\in\{0.3,0.5\}$. \textbf{[REQUIRES\_S2/S3: state missed-excursion and delay gains vs threshold and matched-rate periodic polling; mention power-off delay cost of the two-protocol rule.]}
+
+Future work includes larger $N$, live (non-shadow) inspection feedback, and tighter sensor likelihoods once the DHT11 fleet is calibrated.

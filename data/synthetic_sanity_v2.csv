@@ -1,0 +1,6 @@
+policy,regret_mean,regret_ci95,acts_per_step,ep_served_mean,mean_tti,episodes_opened_sum,trace_episodes_all_seeds,disagree_gap05,disagree_correct_frac,note
+bajis,0.1470,0.0300,0.1395,0.8628,0.3187,263,263,0.0000,,sanity_only_fair_baselines_v2
+max_q,0.1476,0.0301,0.1395,0.8628,0.3131,263,263,,,sanity_only_fair_baselines_v2
+age_first,0.1470,0.0300,0.1395,0.8628,0.3187,263,263,,,sanity_only_fair_baselines_v2
+round_robin,0.1493,0.0303,0.1400,0.8632,0.3142,263,263,,,sanity_only_fair_baselines_v2
+oracle,0.0297,0.0046,0.1300,0.9880,0.0508,263,263,,,sanity_only_fair_baselines_v2

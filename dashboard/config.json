@@ -1,0 +1,33 @@
+{
+  "c_query": 0.05,
+  "n_f": 2,
+  "K": 3,
+  "decision_s": 60,
+  "zones": {
+    "1": {
+      "name": "electronics",
+      "w": 1.5,
+      "a": 0.03,
+      "b": 0.12,
+      "T_max": 30.0,
+      "RH_max": 70.0
+    },
+    "2": {
+      "name": "paper",
+      "w": 1.0,
+      "a": 0.06,
+      "b": 0.25,
+      "T_max": 30.0,
+      "RH_max": 70.0
+    },
+    "3": {
+      "name": "supplies",
+      "w": 0.7,
+      "a": 0.08,
+      "b": 0.3,
+      "T_max": 30.0,
+      "RH_max": 70.0
+    }
+  },
+  "session": "DHT_disturb"
+}

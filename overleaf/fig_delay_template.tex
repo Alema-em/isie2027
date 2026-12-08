@@ -1,0 +1,52 @@
+% =====================================================================
+% TEMPLATE — Fig. 3: detection delay vs query rate (one column)
+% NO DATA. Every curve below is empty on purpose.
+% Fill ONLY from replay of the Pi disturbance block, with:
+%   - the same busy inspector for every policy (B_t = 1, busy K steps),
+%   - excursions counted as contiguous labelled runs (first Act credited once),
+%   - queries that return the real reading with probability 1 - p,
+%   - the same loss seeds for every policy.
+% Never use figures/cq_sweep_synth_delay.csv or the .bak panel B.
+%
+% Preamble needed:
+%   \usepackage{pgfplots}\pgfplotsset{compat=1.17}
+%
+% Expected input: delay.csv  policy,param,p,query_rate,delay_mean,delay_lo,delay_hi
+%   ours:       param = C_q (swept near the per-zone thresholds)
+%   periodic:   param = m   (swept to match ours' query rates)
+%   threshold:  one point, query_rate = 0
+%   watchdog:   one point per T_wd (query_rate = 0)
+% =====================================================================
+\definecolor{oiOrange}{HTML}{E69F00}
+\definecolor{oiBlue}{HTML}{0072B2}
+\definecolor{oiVerm}{HTML}{D55E00}
+\definecolor{oiPurple}{HTML}{CC79A7}
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=0.62\columnwidth,
+  xmin=0, xmax=0.5, ymin=0, ymax=10,     % TEMPLATE ranges; set from data
+  xlabel={query rate (queries per zone-step)},
+  ylabel={detection delay (steps)},
+  tick label style={font=\scriptsize},
+  axis line style={black!70},
+  legend pos=north east,
+  legend style={font=\scriptsize, draw=none, fill=white, fill opacity=0.85, text opacity=1, cells={anchor=west}},
+  every axis plot/.append style={line width=0.9pt},
+]
+% \addplot[oiVerm, solid, mark=*, error bars/.cd, y dir=both, y explicit]
+%   table[x=query_rate, y=delay_mean, y error plus expr=\thisrow{delay_hi}-\thisrow{delay_mean},
+%         y error minus expr=\thisrow{delay_mean}-\thisrow{delay_lo}, col sep=comma,
+%         discard if not={policy}{ours}] {delay.csv};
+\addlegendimage{oiVerm, solid, mark=*, line width=0.9pt}       \addlegendentry{Wait/Query/Act (ours)}
+\addlegendimage{oiBlue, dashed, mark=square*, line width=0.9pt} \addlegendentry{periodic polling}
+\addlegendimage{black, only marks, mark=diamond*, mark size=2.6pt} \addlegendentry{threshold}
+\addlegendimage{oiPurple, only marks, mark=triangle*, mark size=2.6pt} \addlegendentry{threshold + watchdog}
+\node[anchor=center, text=black!35, font=\bfseries] at (rel axis cs:0.45,0.5) {TEMPLATE --- no data};
+\end{axis}
+\end{tikzpicture}
+\caption{TEMPLATE. Detection delay against query rate on the Pi disturbance block, same busy inspector for every policy. [One-sentence caption once data exist.]}
+\label{fig:delay}
+\end{figure}

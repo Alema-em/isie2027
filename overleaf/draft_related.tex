@@ -1,0 +1,15 @@
+% ===================== Related work =====================
+\section{Related Work}
+\label{sec:related}
+
+\textit{Freshness of information.} The age of information (AoI) measures the time elapsed since the newest delivered update was generated~\cite{kaul2012aoi}; a survey of AoI analysis and applications is given in~\cite{yates2021aoi}. Most AoI work optimizes \emph{when to transmit} so that the destination stays fresh, for example scheduling a shared channel among many sources~\cite{kadota2018aoi}. We use the age of a belief differently: it is an input to an action decision at the gateway, where freshness matters only insofar as it changes what the operator should do.
+
+\textit{Scheduling scarce resources under partial observability.} Choosing which of several Markov-modulated processes to serve under a budget is a restless multi-armed bandit~\cite{whittle1988restless} and, in general, a partially observable Markov decision process~\cite{kaelbling1998pomdp}. For two-state Markov channels, myopic sensing is optimal under some conditions~\cite{zhao2008myopic}, and the Whittle index is optimal for a class of such problems~\cite{liu2010indexability}. These results motivate our structure (a one-step, budget-constrained selection over per-zone beliefs) but do not model a cheap information action alongside an expensive physical one, or a lossy reporting channel.
+
+\textit{Value of information.} Selecting observations by their expected effect on a downstream decision is a classical idea in sensing~\cite{krause2005voi}. Query-on-demand is related to adaptive sampling in sensor networks, which changes how often nodes sample or report to save energy~\cite{alippi2010adaptive}, and to remote estimation of a Markov source under freshness constraints~\cite{kam2018effective}. These works decide when to obtain information; we couple that decision to a scarce physical action. We apply a single-step value-of-information test to decide whether to query a zone before spending the inspector, and we report the resulting query rate as a measured cost.
+
+\textit{Industrial wireless monitoring.} Industrial wireless standards and IIoT deployments are designed around reliability, latency and energy constraints~\cite{song2008wirelesshart, sisinni2018iiot}. Commodity Wi-Fi/MQTT nodes are cheaper but less reliable, which is the setting we target. Inspection triggered by monitored condition is the basis of condition-based maintenance~\cite{jardine2006cbm}.
+
+\textit{Positioning.} We do not claim an optimal POMDP or restless-bandit policy. Our contribution is a deployable Wait/Query/Act rule with explicit costs, a query protocol with a known false-fault rate, and a measured evaluation on edge hardware.
+
+% BibTeX entries: references_query.bib (append to references.bib)

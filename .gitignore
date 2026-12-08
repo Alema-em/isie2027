@@ -1,0 +1,23 @@
+__pycache__/
+*.pyc
+secrets.h
+*.zip
+
+# Superseded figures and internal notes. Not part of the public tree.
+overleaf/_discarded/
+mail_attachments/
+docs/claude_prompts/
+docs/CLAUDE*
+docs/EMAIL*
+docs/*REPLY*
+docs/MAX_CHANCE.md
+docs/ACCEPTANCE_WEEKEND_PLAN.md
+docs/CONCRETE_NEXT_STEPS.md
+_apply_r4_fixes.py
+overleaf/draft_sections_preview.pdf
+overleaf/RED_EDITS_MANUAL.md
+overleaf/OPEN_GAPS.md
+overleaf/draft_sections_query.md
+figures/fig_cq_sweep_INVALID_panelB.png.bak
+figures/cq_sweep_synth_delay.csv
+data/_dashboard_smoke/

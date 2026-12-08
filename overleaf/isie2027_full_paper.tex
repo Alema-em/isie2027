@@ -1,0 +1,77 @@
+% Clean ISIE 2027 draft (Wait / Query / Act). Separate from Sir's mixed Overleaf file.
+\documentclass[conference,a4paper]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{setspace}
+\setstretch{0.93}
+
+\usetikzlibrary{arrows.meta,calc,fit,backgrounds,shapes.geometric,positioning}
+
+\begin{document}
+
+\title{Belief-Age-Aware Inspection Scheduling for Multi-Zone Industrial Storage Monitoring with IoT}
+
+\author{\IEEEauthorblockN{Alema Emran\IEEEauthorrefmark{1},
+Mithun Mukherjee\IEEEauthorrefmark{1},
+Hena Mukkath\IEEEauthorrefmark{1},
+Mian~Guo\IEEEauthorrefmark{2},
+Pranav M. Pawar\IEEEauthorrefmark{1}, and
+Qi Zhang\IEEEauthorrefmark{3}}
+\IEEEauthorblockA{\IEEEauthorrefmark{1}Birla Institute of Technology and Science, Pilani, Dubai Campus, Dubai, United Arab Emirates\\
+Email: \{f20240278, mithun, hena, pranav\}@dubai.bits-pilani.ac.in}
+\IEEEauthorblockA{\IEEEauthorrefmark{2}Guangdong Polytechnic Normal University, Guangzhou, China,
+Email: mianguo@gpnu.edu.cn}
+\IEEEauthorblockA{\IEEEauthorrefmark{3}Department of Electrical and Computer Engineering--Communication, Control and Automation,\\
+Aarhus University, Denmark, Email: qz@ece.au.dk}
+}
+
+\maketitle
+
+\begin{abstract}
+Industrial storage zones need a physical check when temperature or humidity drifts out of range, but a small site usually has only one inspector free at a time. Cheap ESP32 nodes report DHT11 readings to a Raspberry~Pi, yet packets drop and nodes go quiet, so the last reading at the gateway is often stale. The Pi keeps a per-zone excursion belief and its age, and each minute it chooses Wait, Query, or Act. Query asks the node for one fresh sample when that sample could change the Wait/Act choice. Act sends the inspector, who then stays busy for several steps. On a bring-up overnight trace, replay with injected loss up to $50\%$ and escalation only after two failed query protocols produced zero false dispatches. Detection delay is measured on a later DHT11 deployment hosted by the Pi.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Industrial IoT, belief age, query-before-dispatch, inspection scheduling, edge gateway
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+
+Industrial storage holds goods that care about temperature and relative humidity: electronics, paper and packaging, and ordinary supplies. Low-cost wireless nodes make it easy to instrument many zones. The hard part is the response. Someone still has to walk to the zone, check it, and fix the cause. On a small site at most one inspection can run at once, and a single check can keep the inspector busy for several minutes.
+
+The sensing path makes that allocation awkward. Wi-Fi/MQTT packets are delayed or dropped, and nodes reset or go silent, so the gateway's picture of a zone ages between deliveries~\cite{sisinni2018iiot}. Comparing the last received reading with a fixed limit ignores that age. A zone that looked normal ten minutes ago is treated like one that reported a second ago. A zone that stops reporting during an excursion simply vanishes from the threshold view.
+
+We keep, on a Raspberry~Pi, a belief that each zone is in excursion and the age of that belief. Each decision step the gateway picks Wait, Query (MQTT request for one immediate sample), or Act (send the inspector). Query costs a few packets. Act costs the inspector. We query when a fresh reading could change the Wait/Act choice, and we dispatch when the belief justifies it or when a node stays silent through two consecutive query protocols.
+
+This paper contributes:
+\begin{itemize}
+  \item A per-zone belief and belief-age model on a Raspberry~Pi MQTT gateway (Sec.~\ref{sec:system}).
+  \item Query-before-dispatch: Wait/Query/Act with Query scored by expected value of information, and at most one new inspection per step (Sec.~\ref{sec:method}).
+  \item A short query protocol (timeout, retries) with a closed-form false-fault rate, plus a two-protocol rule before silence becomes an Act (Sec.~\ref{sec:system}).
+  \item An ESP32/MQTT/Pi testbed with append-only logs, and an evaluation that separates quiet false alarms from excursion detection under controlled loss (Sec.~\ref{sec:experiments}).
+\end{itemize}
+
+On quiet-baseline replay with a single inspector, querying a stale zone only when a fresh reading could change the dispatch decision kept false dispatches at zero under up to $50\%$ injected loss. Whether the same rule detects labelled excursions sooner, or with fewer misses, than a threshold gateway, and at a lower query rate than periodic polling, is measured on the disturbance sessions now under way.
+
+\input{draft_related}
+\input{draft_system}
+\input{draft_method}
+\input{draft_experiments_plan}
+\input{draft_results}
+\input{draft_threats}
+\input{draft_conclusion}
+
+\bibliographystyle{IEEEtran}
+\bibliography{references_query}
+
+\end{document}

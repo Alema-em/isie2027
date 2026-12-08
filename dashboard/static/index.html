@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>ISIE gateway</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root { --bg:#0e141b; --card:#17202b; --line:#2a3848; --text:#e7eef6; --muted:#8ea0b5; --act:#3ddc97; --query:#f0b429; --wait:#7d8da1; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 14px/1.45 "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding:16px 22px; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; font-weight:600; margin:0; letter-spacing:.02em; }
+  .sub { color:var(--muted); font-size:12px; }
+  nav { display:flex; gap:8px; padding:12px 22px; flex-wrap:wrap; }
+  nav button { background:transparent; color:var(--muted); border:1px solid var(--line); border-radius:8px; padding:6px 12px; cursor:pointer; }
+  nav button.on { color:var(--text); border-color:#4d647c; background:#1c2836; }
+  main { padding:0 22px 28px; }
+  .grid { display:grid; grid-template-columns: repeat(3, 1fr); gap:14px; }
+  .charts { display:grid; grid-template-columns: 1fr 1fr; gap:14px; margin-top:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .k { color:var(--muted); font-size:11px; letter-spacing:.08em; text-transform:uppercase; }
+  .big { font-size:28px; font-weight:600; margin:4px 0; }
+  .metrics { display:flex; gap:14px; margin-top:8px; }
+  .metrics b { display:block; font-size:16px; font-weight:600; }
+  canvas { width:100%; }
+  .plot { height:210px; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  label { display:block; color:var(--muted); font-size:12px; margin-top:8px; }
+  input { width:100%; background:#0e141b; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  button.save { margin-top:12px; background:#1f6feb; color:white; border:0; border-radius:8px; padding:8px 14px; cursor:pointer; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; text-transform:capitalize; }
+  .act { background:#134d34; color:#8ef0c2; }
+  .query { background:#4a3b12; color:#f6d98a; }
+  .wait { background:#243140; color:#c5d0dc; }
+  .hide { display:none; }
+  .note { margin:8px 0 0; }
+  @media (max-width: 980px) {
+    .grid, .charts { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Zone inspection gateway</h1>
+    <div class="sub" id="link">Raspberry Pi · belief, belief-age, Wait / Query / Act</div>
+  </div>
+  <div class="sub" id="clock"></div>
+</header>
+<nav>
+  <button class="on" data-tab="live">Live</button>
+  <button data-tab="algorithm">Algorithm</button>
+  <button data-tab="history">History</button>
+  <button data-tab="settings">Settings</button>
+</nav>
+<main>
+  <section id="live">
+    <div class="grid" id="cards"></div>
+    <div class="charts">
+      <div class="card"><div class="k" id="tlabel">Temperature</div><div class="plot"><canvas id="tchart"></canvas></div></div>
+      <div class="card"><div class="k" id="hlabel">Humidity</div><div class="plot"><canvas id="hchart"></canvas></div></div>
+      <div class="card">
+        <div class="k" id="qlabel">Belief q</div>
+        <div class="plot"><canvas id="qchart"></canvas></div>
+        <p class="note sub" id="qnote"></p>
+      </div>
+      <div class="card">
+        <div class="k" id="dlabel">Belief age Δ</div>
+        <div class="plot"><canvas id="dchart"></canvas></div>
+        <p class="note sub" id="dnote"></p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <div class="k">What the Pi decided</div>
+      <p class="note sub">Once a minute the Pi updates each zone, then chooses Wait, Query, or Act. q is how likely the zone is outside its limit. Δ is how many minutes since a reading.</p>
+      <table id="lane"></table>
+    </div>
+  </section>
+  <section id="algorithm" class="hide">
+    <div class="card"><div class="k">Latest decisions</div><table id="alg"></table></div>
+  </section>
+  <section id="history" class="hide">
+    <div class="card"><div class="k">Received samples</div><table id="hist"></table></div>
+  </section>
+  <section id="settings" class="hide">
+    <div class="card" style="max-width:640px">
+      <div class="k">Scheduler</div>
+      <p class="note sub">Saving writes into the session that is recording now.</p>
+      <label>C_q</label><input id="cq" type="number" step="0.01"/>
+      <label>Failed protocols before Act (n_f)</label><input id="nf" type="number"/>
+      <label>Inspector busy steps (K)</label><input id="kk" type="number"/>
+      <div id="zset"></div>
+      <button class="save" id="save">Save settings</button>
+    </div>
+  </section>
+</main>
+<script>
+const COLORS = { 1: "#0072B2", 2: "#E69F00", 3: "#009E73" };
+const POINT = { 1: "circle", 2: "triangle", 3: "rectRot" };
+const charts = {};
+
+function pill(a) {
+  const name = a || "wait";
+  return `<span class="pill ${name}">${name}</span>`;
+}
+function num(v, d) {
+  const x = Number(v);
+  return Number.isFinite(x) ? x.toFixed(d) : "—";
+}
+function tab(name) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  ["live", "algorithm", "history", "settings"].forEach(id => document.getElementById(id).classList.toggle("hide", id !== name));
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => tab(b.dataset.tab));
+
+function latestDecision(state, id) {
+  const rows = state.decisions || [];
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (String(rows[i].zone_id) === String(id)) return rows[i];
+  }
+  return null;
+}
+
+function sampleFrame(state, key) {
+  const lengths = [1, 2, 3].map(i => (state.zones[String(i)]?.series || []).length);
+  const n = Math.max(0, ...lengths);
+  const longest = [1, 2, 3].find(i => (state.zones[String(i)]?.series || []).length === n) || 1;
+  const labels = (state.zones[String(longest)]?.series || []).map(s => (s.utc || "").slice(11, 19));
+  const datasets = [1, 2, 3].map(i => ({
+    label: "Zone " + i,
+    data: (state.zones[String(i)]?.series || []).map(s => s[key]),
+    borderColor: COLORS[i],
+    backgroundColor: COLORS[i],
+    borderWidth: 2,
+    pointRadius: 0,
+    tension: 0.15
+  }));
+  return { labels, datasets };
+}
+
+function latestValues(frame) {
+  const vals = [];
+  frame.datasets.forEach(ds => {
+    if (ds.refLine) return;
+    const data = ds.data || [];
+    for (let i = data.length - 1; i >= 0; i--) {
+      const n = Number(data[i]);
+      if (Number.isFinite(n)) { vals.push(n); break; }
+    }
+  });
+  return vals;
+}
+
+function seriesValues(frame) {
+  const vals = [];
+  frame.datasets.forEach(ds => {
+    if (ds.refLine) return;
+    (ds.data || []).forEach(v => {
+      const n = Number(v);
+      if (Number.isFinite(n)) vals.push(n);
+    });
+  });
+  return vals;
+}
+
+function zoomScale(vals, minSpan) {
+  if (!vals.length) return { min: 0, max: minSpan };
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  const mid = (lo + hi) / 2;
+  const span = Math.max(hi - lo, minSpan);
+  return { min: mid - span * 0.65, max: mid + span * 0.65 };
+}
+
+function decisionFrame(state, key) {
+  const rows = state.decisions || [];
+  const times = [];
+  const seen = new Set();
+  rows.forEach(r => {
+    if (!seen.has(r.utc)) {
+      seen.add(r.utc);
+      times.push(r.utc);
+    }
+  });
+  const labels = times.map(t => (t || "").slice(11, 19));
+  const datasets = [1, 2, 3].map(i => ({
+    label: "Zone " + i,
+    data: times.map(t => {
+      const hit = rows.find(r => r.utc === t && Number(r.zone_id) === i);
+      return hit ? hit[key] : null;
+    }),
+    borderColor: COLORS[i],
+    backgroundColor: COLORS[i],
+    borderWidth: 2,
+    pointRadius: 4,
+    pointHoverRadius: 6,
+    pointStyle: POINT[i],
+    spanGaps: true,
+    tension: 0,
+    clip: false
+  }));
+  return { labels, datasets };
+}
+
+function chartOptions(scale, whole) {
+  const yTicks = { color: "#8ea0b5", maxTicksLimit: 6 };
+  if (whole) yTicks.stepSize = 1;
+  yTicks.callback = (v) => (Number(v) < 0 ? "" : (whole ? String(v) : Number(v).toFixed(v < 2 && !whole ? 2 : 0)));
+  return {
+    animation: false,
+    maintainAspectRatio: false,
+    clip: false,
+    plugins: { legend: { labels: { color: "#c5d0dc", boxWidth: 12 } } },
+    scales: {
+      x: { ticks: { color: "#8ea0b5", maxTicksLimit: 6 }, grid: { color: "#243140" } },
+      y: {
+        min: scale.min,
+        max: scale.max,
+        ticks: yTicks,
+        grid: { color: "#243140" },
+        beginAtZero: false
+      }
+    }
+  };
+}
+
+function drawChart(id, canvasId, frame, scale, whole) {
+  const opts = chartOptions(scale, whole);
+  if (!charts[id]) {
+    charts[id] = new Chart(document.getElementById(canvasId), {
+      type: "line",
+      data: frame,
+      options: opts
+    });
+  } else {
+    charts[id].data.labels = frame.labels;
+    charts[id].data.datasets = frame.datasets;
+    charts[id].options.scales.y.min = scale.min;
+    charts[id].options.scales.y.max = scale.max;
+    charts[id].update();
+  }
+}
+
+function sensorChart(frame, limit, limitLabel, minSpan) {
+  const scale = zoomScale(seriesValues(frame), minSpan);
+  if (limit >= scale.min && limit <= scale.max && frame.labels.length) {
+    frame.datasets.push({
+      label: limitLabel,
+      data: frame.labels.map(() => limit),
+      borderColor: "#d55e00",
+      borderDash: [5, 4],
+      borderWidth: 1,
+      pointRadius: 0,
+      refLine: true
+    });
+    return { scale, shown: true };
+  }
+  return { scale, shown: false };
+}
+
+function draw(state) {
+  const cfg = state.cfg || {};
+  const health = cfg.health ? "health on" : "health off";
+  document.getElementById("clock").textContent = (state.utc || "").replace("T", " ").replace("+00:00", " UTC");
+  document.getElementById("link").textContent =
+    "Pi session " + (state.session || cfg.session || "") +
+    " · " + health +
+    " · n_f " + cfg.n_f +
+    " · C_q " + cfg.c_query;
+
+  const cards = document.getElementById("cards");
+  cards.innerHTML = "";
+  Object.keys(state.zones).sort().forEach(id => {
+    const z = state.zones[id];
+    const last = z.last;
+    const d = latestDecision(state, id);
+    const over = last && (last.T > z.limits.T_max || last.RH > z.limits.RH_max);
+    const action = d ? d.action : "wait";
+    const reason = d && d.reason ? d.reason : (d ? "within limits" : "no step yet");
+    cards.insertAdjacentHTML("beforeend", `<div class="card">
+      <div class="k">Zone ${id} · ${z.name}</div>
+      <div class="big">${num(last && last.T, 1)} °C</div>
+      <div>${num(last && last.RH, 1)} % RH${over ? " · over limit" : ""}</div>
+      <div style="margin-top:8px">${pill(action)} <span class="sub">${reason}</span></div>
+      <div class="metrics">
+        <div><span class="k">Belief q</span><b>${num(z.q, 2)}</b></div>
+        <div><span class="k">Age Δ</span><b>${z.delta ?? "—"}</b></div>
+        <div><span class="k">Packet</span><b>${z.age_s == null ? "—" : num(z.age_s, 0) + " s"}</b></div>
+      </div>
+      <div class="sub" style="margin-top:6px">EVI ${d ? num(d.evi, 3) : "—"} · G ${d ? num(d.G, 2) : "—"}</div>
+    </div>`);
+  });
+
+  const t = sampleFrame(state, "T");
+  const tFit = sensorChart(t, 30, "30 °C", 4);
+  document.getElementById("tlabel").textContent = tFit.shown ? "Temperature" : "Temperature · limit 30 °C";
+  const h = sampleFrame(state, "RH");
+  const hFit = sensorChart(h, 70, "70 %", 8);
+  document.getElementById("hlabel").textContent = hFit.shown ? "Humidity" : "Humidity · limit 70 %";
+
+  const qf = decisionFrame(state, "q");
+  const qvals = seriesValues(qf);
+  const qHi = qvals.length ? Math.max(...qvals) : 0;
+  const qTop = Math.min(1, Math.max(0.4, qHi + 0.08));
+  if (qf.labels.length && 0.303 <= qTop) {
+    qf.datasets.push({
+      label: "0.30",
+      data: qf.labels.map(() => 0.303),
+      borderColor: "#cc79a7",
+      borderDash: [4, 4],
+      borderWidth: 1,
+      pointRadius: 0,
+      refLine: true
+    });
+  }
+  const qLatest = latestValues(qf);
+  const qNow = qLatest.length ? Math.max(...qLatest) : 0;
+  document.getElementById("qlabel").textContent = "Belief q · now " + num(qNow, 2);
+  document.getElementById("qnote").textContent = qNow < 0.05
+    ? "Flat at 0. The zones are inside their limits, so belief stays near zero. The dashed line at 0.30 is where Wait gives way to Act."
+    : "The dashed line at 0.30 is where Wait gives way to Act.";
+
+  const df = decisionFrame(state, "delta");
+  const dLatest = latestValues(df);
+  const dNow = dLatest.length ? Math.max(...dLatest) : 0;
+  const dAll = seriesValues(df);
+  const dHi = dAll.length ? Math.max(...dAll) : 0;
+  document.getElementById("dlabel").textContent = "Belief age Δ · now " + dNow;
+  document.getElementById("dnote").textContent = dNow === 0
+    ? "Flat at 0. A report arrived in the last minute, so age did not grow. It rises by 1 for each minute without a reading."
+    : "Δ rises by 1 for each minute without a reading.";
+
+  drawChart("t", "tchart", t, tFit.scale, false);
+  drawChart("h", "hchart", h, hFit.scale, false);
+  drawChart("q", "qchart", qf, { min: -0.03, max: qTop }, false);
+  drawChart("d", "dchart", df, { min: -0.25, max: Math.max(3, dHi + 1) }, true);
+
+  const rows = [...(state.decisions || [])].reverse().slice(0, 18);
+  const head = `<tr><th>Time</th><th>Zone</th><th>q</th><th>Δ</th><th>EVI</th><th>G</th><th>Action</th><th>Reason</th></tr>`;
+  const body = rows.map(r => `<tr><td>${(r.utc || "").slice(11, 19)}</td><td>${r.zone_id}</td><td>${num(r.q, 2)}</td><td>${r.delta}</td><td>${num(r.evi, 3)}</td><td>${num(r.G, 2)}</td><td>${pill(r.action)}</td><td>${r.reason || "—"}</td></tr>`).join("");
+  document.getElementById("lane").innerHTML = head + body;
+  document.getElementById("alg").innerHTML = head + body;
+
+  let hist = [];
+  Object.values(state.zones).forEach(z => (z.series || []).forEach(s => hist.push(s)));
+  hist.sort((a, b) => (b.t || 0) - (a.t || 0));
+  document.getElementById("hist").innerHTML = `<tr><th>Time</th><th>Zone</th><th>T</th><th>RH</th><th>seq</th><th>cause</th><th>ok</th></tr>`
+    + hist.slice(0, 40).map(s => `<tr><td>${(s.utc || "").slice(11, 19)}</td><td>${s.zone_id}</td><td>${num(s.T, 1)}</td><td>${num(s.RH, 1)}</td><td>${s.seq}</td><td>${s.cause}</td><td>${s.read_ok}</td></tr>`).join("");
+
+  if (!document.getElementById("cq").dataset.filled && cfg.zones) {
+    document.getElementById("cq").value = cfg.c_query;
+    document.getElementById("nf").value = cfg.n_f;
+    document.getElementById("kk").value = cfg.K;
+    document.getElementById("cq").dataset.filled = "1";
+    const box = document.getElementById("zset");
+    box.innerHTML = "";
+    Object.keys(cfg.zones).forEach(id => {
+      const z = cfg.zones[id];
+      box.insertAdjacentHTML("beforeend", `<div class="k" style="margin-top:14px">Zone ${id}</div>
+        <label>Name</label><input data-z="${id}" data-k="name" value="${z.name}"/>
+        <label>T max</label><input data-z="${id}" data-k="T_max" type="number" step="0.1" value="${z.T_max}"/>
+        <label>RH max</label><input data-z="${id}" data-k="RH_max" type="number" step="0.1" value="${z.RH_max}"/>
+        <label>Weight</label><input data-z="${id}" data-k="w" type="number" step="0.1" value="${z.w}"/>`);
+    });
+  }
+}
+
+async function tick() {
+  const r = await fetch("/api/state");
+  draw(await r.json());
+}
+document.getElementById("save").onclick = async () => {
+  const zones = {};
+  document.querySelectorAll("#zset input").forEach(inp => {
+    const id = inp.dataset.z, k = inp.dataset.k;
+    zones[id] = zones[id] || {};
+    zones[id][k] = (k === "name") ? inp.value : Number(inp.value);
+  });
+  await fetch("/api/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      c_query: Number(document.getElementById("cq").value),
+      n_f: Number(document.getElementById("nf").value),
+      K: Number(document.getElementById("kk").value),
+      zones
+    })
+  });
+};
+tick();
+setInterval(tick, 2000);
+</script>
+</body>
+</html>

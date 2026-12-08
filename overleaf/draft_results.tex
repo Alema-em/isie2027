@@ -1,0 +1,52 @@
+% ===================== Results =====================
+\section{Results}
+\label{sec:results}
+
+\subsection{Quiet baseline}
+On the bring-up overnight trace the link delivered every packet, so the loss in this table is injected in replay. Table~\ref{tab:s1quiet} uses the second half of that trace (315 steps, about $5.25$\,h) and three loss seeds. No excursion was present, so an Act would be a false dispatch. Failed protocols sit near $p^{r+1}$ times the number of queries ($1.9$ expected at $p=0.3$ and $13.5$ at $p=0.5$). With $n_f=2$, none of those failures became an inspection. With $n_f=1$, the same seeds produced $1$--$2$ false dispatches at $p=0.3$ and $4$--$9$ at $p=0.5$.
+
+\begin{table}[!t]
+\centering
+\caption{Quiet replay, second half of the bring-up overnight trace (BME280, 315 steps, three seeds). DHT11 overnight numbers replace this table when that session is closed.}
+\label{tab:s1quiet}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{ccccc}
+\toprule
+$p$ & Query rate & Failed protocols & \multicolumn{2}{c}{False dispatches} \\
+    &            &                  & $n_f{=}2$ & $n_f{=}1$ \\
+\midrule
+0.3 & 0.21--0.24 & 1--4  & 0 & 1--2 \\
+0.5 & 0.34--0.35 & 9--19 & 0 & 4--9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+After one missed report on a zone that last looked normal, the query rule fires when $C_q$ is below about $2.3\,a_i w_i(1-p^{r+1})$, which is $0.10$ for zone 1 at $p=0.3$. The measured query rate on this trace stays in the same band for $C_q\le 0.1$ and falls to about $0.02$ at $C_q=0.2$.
+
+\subsection{Disturbances and power-off}
+Detection delay, missed excursions, and false dispatches are computed by replaying the DHT11 disturbance log with the full query protocol, the same injected loss, and the same busy inspector. The live receiver in that session did not implement query retries, so its decisions are not quoted as results. The power-off figure uses one powered-off zone: the raw reading, $q$, $\Delta$, the query attempts, and the step at which each policy would send the inspector. Those cells are filled when the replay is closed. They are not taken from the BME280 trace.
+
+After the mug was removed from zone 1, its temperature was back at $22.5\,^\circ$C by 23:26 UTC, while relative humidity was still $100\%$ at 23:42 UTC. Zone 2 stayed at $100\%$ RH long after its own heat and had fallen to $85\%$ by 23:42. That stuck channel is the reason for the sensor-health rule. How often each policy dispatches during saturation is reported from the replay, together with the same count when the rule is turned off.
+
+\begin{table}[!t]
+\centering
+\caption{Excursion detection on the DHT11 disturbance replay. Filled after that session is closed.}
+\label{tab:detection}
+\setlength{\tabcolsep}{3pt}
+\footnotesize
+\begin{tabular}{lccccc}
+\toprule
+Policy & Missed & Delay & False & Query & Act \\
+       &        & (steps) & disp. & rate & rate \\
+\midrule
+Threshold             & -- & -- & -- & 0   & -- \\
+Threshold + watchdog  & -- & -- & -- & 0   & -- \\
+Threshold + query     & -- & -- & -- & -- & -- \\
+Periodic ($m$)        & -- & -- & -- & -- & -- \\
+Ours ($n_f{=}2$)      & -- & -- & -- & -- & -- \\
+Ours, no Query        & -- & -- & -- & 0   & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A full decision step on the Raspberry~Pi, including logging, took $0.25$--$0.55$\,ms for one zone in the smoke test. A laptop timing of the scheduler alone grew from about $0.05$\,ms at three zones to about $1.4$\,ms at $96$ zones.

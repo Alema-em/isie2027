@@ -1,0 +1,61 @@
+% ===================== System model =====================
+\section{System Model}
+\label{sec:system}
+
+\input{fig_system_query_final}   % Fig.~\ref{fig:system_query}; needs tikz libs arrows.meta, calc, fit, backgrounds, shapes.geometric
+
+\subsection{Zones, Link and Gateway}
+A facility has $N$ storage zones indexed by $i\in\{1,\dots,N\}$. Each zone has an ESP32 node with a temperature/RH sensor and a weight $w_i$ that reflects the value of the stored goods (we use $w=(1.5, 1.0, 0.7)$ for electronics, paper and supplies). The node only samples, reports, and answers a query. The Raspberry~Pi is the gateway. It ingests each report, keeps the per-zone belief and belief age, runs the query timers, applies the sensor-health check below, and chooses Wait, Query, or Act. A report carries $\mathbf{z}_{i}=[T_i,\mathrm{RH}_i]$, a sequence number, and a boot counter. The link does not retransmit, so a lost packet appears as a sequence gap. The gateway polls a command for zone $i$; the node answers with one immediate sample tagged with the query identifier.
+
+The gateway runs on a fixed decision period of $60$\,s, indexed by $t$. Nodes sample every $5$\,s. One lost report leaves the gateway without a fresh reading for that decision step.
+
+\subsection{Gateway Implementation}
+The Raspberry~Pi runs four steps on every zone, in order.
+\begin{enumerate}
+  \item \textbf{Trust.} A failed sensor read is a miss. A sequence gap counts as loss, and a new boot counter counts as a restart. A query reply is accepted only while that command is still pending.
+  \item \textbf{Belief.} The Pi stores $q_{i,t}$ and $\Delta_{i,t}$. A delivered window mean updates the belief and clears the age. A miss applies~\eqref{eq:predict} and increments the age. Relative humidity at or above $99.5\%$ for two consecutive steps is left out of the likelihood until it falls, and the log records \texttt{rh\_saturated}. That check was added after a development session in which steam held a DHT11 at $100\%$ RH after the temperature had recovered. The zone is then scored on temperature alone.
+  \item \textbf{Buy information.} The Pi queries when $\mathrm{EVI}_{i,t}>C_q$ with $C_q=0.05$. After one missed report on a zone that last looked normal, this threshold is $C^\star\approx 2.3\,a_i w_i(1-p^{r+1})$.
+  \item \textbf{Dispatch.} At most one zone receives Act. A zone is treated as silent only after $n_f=2$ consecutive failed protocols, which has probability $p^{2(r+1)}$ on a healthy node. One step is $O(N\log N)$. A one-zone smoke test of this program on the Pi, including logging, took $0.25$--$0.55$\,ms. The deployment session records the same timing at $N=3$.
+\end{enumerate}
+
+\subsection{Per-Zone Belief and Belief Age}
+Let $c_{i,t}\in\{0,1\}$ denote whether zone $i$ is in an environmental excursion at step $t$ ($1$ = excursion). We model $c_{i,t}$ as a two-state Markov chain with onset probability $a_i$ and recovery probability $b_i$. The gateway keeps $q_{i,t}=\Pr(c_{i,t}=1\mid\mathcal{I}_{i,t})$, where $\mathcal{I}_{i,t}$ is the information it has received. Each step it first predicts
+\begin{equation}
+  q^{-}_{i,t} = a_i\,(1-q_{i,t-1}) + (1-b_i)\,q_{i,t-1}.
+  \label{eq:predict}
+\end{equation}
+If at least one valid reading arrived during the step, it updates with the window mean $\bar{\mathbf{z}}_{i,t}$,
+\begin{equation}
+  q_{i,t} = \frac{q^{-}_{i,t}\, f_1(\bar{\mathbf{z}}_{i,t})}{q^{-}_{i,t}\, f_1(\bar{\mathbf{z}}_{i,t}) + (1-q^{-}_{i,t})\, f_0(\bar{\mathbf{z}}_{i,t})},
+  \label{eq:update}
+\end{equation}
+where $f_c$ is a Gaussian class-conditional likelihood fitted from labelled sessions. Otherwise $q_{i,t}=q^{-}_{i,t}$. A failed sensor read counts as a miss, never as a normal reading. The belief age is
+\begin{equation}
+  \Delta_{i,t} = \begin{cases} 0, & \text{valid reading at } t,\\ \Delta_{i,t-1}+1, & \text{otherwise}, \end{cases}
+  \label{eq:age}
+\end{equation}
+and $q_{i,\tau_i}$ denotes the belief at the last valid reading. Under~\eqref{eq:predict}, a stale belief drifts toward the stationary excursion probability $a_i/(a_i+b_i)$, so a zone that falls silent during an excursion becomes \emph{less} urgent over time unless the silence is itself treated as evidence. Section~\ref{sec:method} handles this case explicitly.
+
+\subsection{Actions and Costs}
+At each step the gateway chooses $u_{i,t}\in\{\mathrm{Wait},\mathrm{Query},\mathrm{Act}\}$ for every zone. Act dispatches the inspector, who is then busy for $K$ steps; at most $B_t=1$ inspection can be started per step, and none while the inspector is busy. A completed inspection reveals $c_{i,t}$, clears an excursion and resets the zone's belief. The operational loss of Wait and Act is
+\begin{equation}
+  L^{u}_{i,t} = w_i\big[(1-q_{i,t})\,\ell(u,0) + q_{i,t}\,\ell(u,1)\big],
+  \label{eq:loss}
+\end{equation}
+with $\ell(\mathrm{Act},\cdot)=(1.0,\,0.2)$ and $\ell(\mathrm{Wait},\cdot)=(0,\,2.5)$, in units of one inspection. Query does not change the zone's state and has no entry in $\ell$; it costs $C_q=0.05$ per protocol, independent of $w_i$.
+
+\subsection{Value of a Query}
+A query is worth sending only if a fresh reading could change the Wait/Act choice. Treating a delivered reading as revealing $c_{i,t}$, the expected value of information is
+\begin{equation}
+\begin{aligned}
+  \mathrm{EVI}_{i,t} = p^{\mathrm{rep}}_{i}\Big(&\min_{u}L^{u}_{i,t}\\
+   &- w_i\big[(1{-}q_{i,t})\,\ell^{\min}_0 + q_{i,t}\,\ell^{\min}_1\big]\Big),
+\end{aligned}
+  \label{eq:evi}
+\end{equation}
+where $\ell^{\min}_c=\min_u \ell(u,c)$, all minima are over $u\in\{\mathrm{Wait},\mathrm{Act}\}$, and $p^{\mathrm{rep}}_{i}=1-\hat{p}_i^{\,r+1}$ is the probability that the query protocol obtains a reply, with $\hat{p}_i$ the zone's loss rate estimated from sequence gaps. EVI is zero when $q_{i,t}$ is near $0$ or $1$ and largest near the Wait/Act crossover $q\approx0.30$. Belief age enters through~\eqref{eq:predict}: as a zone goes unobserved, its belief moves away from the extremes and the value of querying it grows.
+
+For a zone whose last reading was clearly normal ($q\approx0$), one missed report gives $q\approx a_i$ by~\eqref{eq:predict}, and for small $a_i$~\eqref{eq:evi} reduces to $\mathrm{EVI}\approx 2.3\,a_i\,w_i\,(1-\hat p_i^{\,r+1})$. The gateway therefore queries after a single missed report exactly when $C_q$ is below this value ($0.10$, $0.13$ and $0.13$ for our three zones at $p=0.3$). On the quiet baseline the measured query rate is unchanged for $C_q\le0.1$ and drops sharply at $C_q=0.2$, as predicted.
+
+\subsection{Query Protocol}
+A query carries a fresh identifier. The node answers with one sample tagged with that identifier. If no matching reply arrives within $10$\,s it is re-sent, up to $r=2$ retries, so all $r+1=3$ attempts fit in one decision step. A single unanswered attempt is not treated as a fault. Under independent loss with rate $p$, a healthy node fails a complete protocol with probability $p^{\,r+1}$ ($2.7\%$ at $p=0.3$). To keep healthy nodes from being dispatched at high loss, a zone is escalated as \emph{silent} only after $n_f=2$ consecutive failed protocols, which for a healthy node has probability $p^{\,2(r+1)}$ ($7\times10^{-4}$ at $p=0.3$). The cost is one extra decision step before a genuinely failed node receives an inspection; we measure this delay directly with power-off tests.

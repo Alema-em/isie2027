@@ -1,0 +1,6 @@
+policy,regret_mean,act_frac,served_needed,steps,p_loss,seeds
+BAJIS,0.4999,0.1057,0.4638,200,0.3,10
+Age-First,2.0185,0.3333,0.2399,200,0.3,10
+Max-q,1.1177,0.3333,0.6053,200,0.3,10
+Round-robin,1.4430,0.3333,0.4336,200,0.3,10
+Oracle,0.0413,0.0823,0.7212,200,0.3,10
