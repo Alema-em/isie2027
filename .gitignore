@@ -7,6 +7,7 @@ secrets.h
 overleaf/_discarded/
 mail_attachments/
 docs/claude_prompts/
+docs/_build_round2.py
 docs/CLAUDE*
 docs/EMAIL*
 docs/*REPLY*
