@@ -1,5 +1,5 @@
 [Unit]
-Description=ISIE shadow gateway (%i)
+Description=Shadow gateway (%i)
 After=network-online.target mosquitto.service
 Wants=network-online.target
 
