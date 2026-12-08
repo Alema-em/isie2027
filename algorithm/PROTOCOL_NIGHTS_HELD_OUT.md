@@ -21,6 +21,33 @@ Code hash / knobs frozen from commits through `6a81b46` + live p̂ fix: health o
 
 Baselines (threshold / watchdog / periodic) are **not** given this rule (they still dispatch on gaps).
 
+## Online normal baseline (pre-registered 8 Dec night; implement Wed **before** `heldout-v1`)
+
+**Motivation (measured, not tuned):** quiet replay at $p{=}0.3$, ten seeds: $41/51$ Acts are outside the gateway stall, all `\texttt{high_risk}`, with last reading $T\in[25,26]\,^\circ$C (warm room air). Fitted $f_0$ on one night is too narrow; ambient drift looks like an excursion. Correlated silence does not fix this.
+
+**Rule (same family as online $\hat p$ and $(a,b)$):** each zone maintains its own normal $(\mu_{T,i},\sigma^2_{T,i})$ (and optionally RH) online.
+
+| Knob | Locked value | Notes |
+|------|--------------|-------|
+| Learn when | $q < q_{\mathrm{freeze}}$ | **$q_{\mathrm{freeze}}=0.25$** |
+| Freeze when | $q \ge q_{\mathrm{freeze}}$ | No update during suspected excursion / heat |
+| Learning rate | $\alpha = 0.02$ | EMA: $\mu \leftarrow (1-\alpha)\mu + \alpha T$ on each delivered sample while learning |
+| Variance | Welford/EMA with same $\alpha$ | |
+| Minimum spread | $\sigma_{T,\min} = 1.5\,^\circ$C | Floor so one night cannot collapse the Gaussian |
+| Maximum step | $\|\Delta\mu\| \le 0.5\,^\circ$C per update | Cap how fast the baseline can chase a slow heat ramp |
+| Init | Current `belief_params.json` normal, or default $(26, 2^2)$ if unset | |
+| RH channel | Same rule with $\sigma_{H,\min}=5$ | Optional; T is mandatory |
+
+**Eval:** original BAJIS tables stay frozen (no baseline learning). Extension CSV on quiet + held-out nights shows FD with learning on. Do **not** change $\alpha$ / floors after seeing held-out numbers.
+
+**Paper line:** the gateway learns each zone’s link reliability, drift rates, and normal baseline online.
+
+## Node reporting rate (held-out nights)
+
+**Once per minute** (one periodic POST per zone per decision step), not ~10 Hz / multi-packet bursts.
+
+`DHT_drop03` showed that at ~10 packets/min, `--drop-p 0.3` still left ≥1 ingested sample almost every minute, so $\Delta$ stayed 0 and Query never ran. Held-out nights must exercise silence / Query; flash or configure nodes for **60 s** report period before night 2.
+
 ## Per night (60–90 min active + quiet tail)
 
 New session folder each night: `DHT_night2`, `DHT_night3`, `DHT_night4` (never reuse).
@@ -61,7 +88,8 @@ One paragraph + one figure max.
 ## Sir note
 Evaluation is growing through Fri: held-out nights + optional Intel scaling paragraph. Expect new tables after the 12th; frozen code hash from before night 2.
 
-## Tonight
-1. Finish / pull `DHT_drop03`; live vs replay compare.  
-2. This protocol committed.  
-3. Correlated-silence: implement only after this commit; do not score it on `DHT_quiet` as the design set.
+## Order (do not reorder)
+1. ~~Pull `DHT_drop03`; live vs replay.~~ Done.  
+2. This protocol (+ baseline knobs + 1 pkt/min) committed **before** code.  
+3. Wed: implement online normal baseline + correlated silence → tag **`heldout-v1`**.  
+4. Then held-out nights on frozen tag only.
