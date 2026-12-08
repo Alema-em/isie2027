@@ -142,12 +142,17 @@ def evi(q: float, w: float, p_rep: float) -> float:
     return max(0.0, float(p_rep) * (now - informed))
 
 
-def age_aware_gain(
+def inspection_gain(
     state: ZoneState,
     zcfg: ZoneConfig,
     cfg: BajisConfig,
 ) -> tuple[float, float, float, bool]:
-    """Return L_act, L_wait, G, silence_fired. Alt action is always Wait (Query is VoI)."""
+    """Return L_act, L_wait, G, silence_fired.
+
+    G = L(Wait) - L(Act) over a short predictive horizon, plus silence/failed-query
+    escalation. Age enters only through belief prediction (delta / q forecast),
+    not as a separate ranking score. Alt action is always Wait (Query is VoI).
+    """
     q0 = clip01(state.q)
     w = zcfg.weight
 
@@ -179,6 +184,10 @@ def age_aware_gain(
 
     G = (L_wait + future_alt) - (L_act + future_act) + silence
     return L_act, L_wait, G, silence_fired
+
+
+# Back-compat alias — do not use the phrase "age-aware gain" in the paper.
+age_aware_gain = inspection_gain
 
 
 def _can_query(state: ZoneState, cfg: BajisConfig, evi_val: float) -> bool:
@@ -218,7 +227,7 @@ def schedule(
     meta = []
     for z in zones:
         st = states[z.zone_id]
-        L_act, L_wait, G, sil = age_aware_gain(st, z, cfg)
+        L_act, L_wait, G, sil = inspection_gain(st, z, cfg)
         if sil:
             runtime.silence_fires += 1
         G_F = G + cfg.eta * min(st.unmet, cfg.d_max)

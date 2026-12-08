@@ -20,7 +20,8 @@ from replay_compare import (
     default_zones,
     load_rx,
     mask_lane,
-    query_succeeds,
+    query_outcome,
+    query_succeeds,  # noqa: F401 — kept for older call sites
     run_belief,
     split_fit_eval,
     subsample_per_zone,
@@ -115,12 +116,11 @@ def run_belief_delay(
                         break
             elif r.action == Action.QUERY:
                 n_query += 1
-                if query_succeeds(p_loss, cfg.query_retries, rng):
+                got = query_outcome(raw_lanes[r.zone_id], s, p_loss, cfg.query_retries, rng)
+                if got is not None:
                     queried[r.zone_id] = False
                     fail_streak[r.zone_id] = 0
-                    raw = raw_lanes[r.zone_id]
-                    if s + 1 < len(raw):
-                        carry[r.zone_id] = raw[s + 1]
+                    carry[r.zone_id] = got
                 else:
                     fail_streak[r.zone_id] += 1
                     queried[r.zone_id] = False
@@ -198,11 +198,9 @@ def periodic_delay(
                         break
             elif a == Action.QUERY:
                 n_query += 1
-                # Query must buy information (same success model as belief)
-                if query_succeeds(p_loss, retries=2, rng=rng):
-                    raw = raw_lanes[zid]
-                    if s + 1 < len(raw):
-                        carry[zid] = raw[s + 1]
+                got = query_outcome(raw_lanes[zid], s, p_loss, 2, rng)
+                if got is not None:
+                    carry[zid] = got
 
     n_exc = sum(len(v) for v in runs.values())
     n_det = sum(len(v) for v in credited.values())

@@ -32,8 +32,19 @@ Sample = Tuple[float, float, float, int]  # T, RH, read_ok, seq
 
 
 def load_rx(path: Path) -> List[dict]:
+    """Load rx_log.csv. Pi HTTP logs use utc; older logs may already have rx_ts."""
+    from datetime import datetime
+
     with path.open(encoding="utf-8") as f:
-        return list(csv.DictReader(f))
+        rows = list(csv.DictReader(f))
+    for r in rows:
+        if r.get("rx_ts") not in (None, ""):
+            continue
+        u = (r.get("utc") or "").strip()
+        if not u:
+            raise ValueError(f"row missing utc and rx_ts in {path}")
+        r["rx_ts"] = str(datetime.fromisoformat(u.replace("Z", "+00:00")).timestamp())
+    return rows
 
 
 def limits_from_rows(rows: List[dict]) -> ThresholdLimits:
@@ -56,31 +67,44 @@ def split_fit_eval(rows: List[dict]) -> Tuple[ThresholdLimits, List[dict]]:
     return limits_from_rows(rows[:mid]), rows[mid:]
 
 
-def subsample_per_zone(rows: List[dict], period_s: float = 60.0) -> Dict[int, List[Sample]]:
+def subsample_grid(
+    rows: List[dict], period_s: float = 60.0
+) -> Tuple[Dict[int, List[Optional[Sample]]], List[float]]:
+    """One common 60 s grid for every zone. None = no packet that minute."""
     if not rows:
-        return {}
+        return {}, []
     t0 = float(rows[0]["rx_ts"])
-    buckets: Dict[Tuple[int, int], dict] = {}
+    t1 = float(rows[-1]["rx_ts"])
+    n = int((t1 - t0) // period_s) + 1
+    zones = sorted({int(r["zone_id"]) for r in rows})
+    lanes: Dict[int, List[Optional[Sample]]] = {z: [None] * n for z in zones}
+    times = [t0 + k * period_s for k in range(n)]
     for r in rows:
         z = int(r["zone_id"])
-        step = int((float(r["rx_ts"]) - t0) // period_s)
-        buckets[(z, step)] = r
-    out: Dict[int, List[Sample]] = {}
-    for (z, step), r in sorted(buckets.items(), key=lambda kv: (kv[0][0], kv[0][1])):
-        out.setdefault(z, []).append(
-            (
-                float(r["T"]),
-                float(r["RH"]),
-                int(float(r.get("read_ok", 1))),
-                int(float(r.get("seq", -1))),
-            )
+        k = int((float(r["rx_ts"]) - t0) // period_s)
+        if k < 0 or k >= n:
+            continue
+        lanes[z][k] = (
+            float(r["T"]),
+            float(r["RH"]),
+            int(float(r.get("read_ok", 1))),
+            int(float(r.get("seq", -1))),
         )
-    return out
+    return lanes, times
+
+
+def subsample_per_zone(
+    rows: List[dict], period_s: float = 60.0
+) -> Dict[int, List[Optional[Sample]]]:
+    """Back-compat: common grid with None for silent minutes (was: drop silent)."""
+    lanes, _ = subsample_grid(rows, period_s)
+    return lanes
 
 
 def mask_lane(
-    lane: List[Sample], mode: str, p_loss: float, seed: int
+    lane: List[Optional[Sample]], mode: str, p_loss: float, seed: int
 ) -> List[Optional[Sample]]:
+    """Inject loss on present samples only; keep physical silence as None."""
     rng = random.Random(seed)
     if mode == "none":
         return list(lane)
@@ -88,6 +112,9 @@ def mask_lane(
         bad = False
         out: List[Optional[Sample]] = []
         for x in lane:
+            if x is None:
+                out.append(None)
+                continue
             if bad:
                 if rng.random() < 0.3:
                     bad = False
@@ -96,7 +123,13 @@ def mask_lane(
                     bad = True
             out.append(None if bad else x)
         return out
-    return [None if rng.random() < p_loss else x for x in lane]
+    out = []
+    for x in lane:
+        if x is None:
+            out.append(None)
+        else:
+            out.append(None if rng.random() < p_loss else x)
+    return out
 
 
 def default_zones(ids: List[int]) -> List[ZoneConfig]:
@@ -115,19 +148,54 @@ def query_succeeds(p_loss: float, retries: int, rng: random.Random) -> bool:
     return False
 
 
+def query_outcome(
+    raw_lane: List[Optional[Sample]],
+    s: int,
+    p_loss: float,
+    retries: int,
+    rng: random.Random,
+) -> Optional[Sample]:
+    """Query fails if the node produced no sample this minute; else coin-flip on loss."""
+    if s < 0 or s >= len(raw_lane) or raw_lane[s] is None:
+        return None
+    return raw_lane[s] if query_succeeds(p_loss, retries, rng) else None
+
+
+def estimate_p_hat(
+    raw_lane: List[Optional[Sample]],
+    masked_lane: List[Optional[Sample]],
+    s: int,
+    floor: float = 0.01,
+) -> float:
+    """Running injected-loss fraction up to step s (physical silence excluded)."""
+    trials = losses = 0
+    for k in range(s + 1):
+        if k >= len(raw_lane) or raw_lane[k] is None:
+            continue
+        trials += 1
+        if k >= len(masked_lane) or masked_lane[k] is None:
+            losses += 1
+    if trials == 0:
+        return max(floor, 0.05)
+    return max(floor, losses / trials)
+
+
 def run_belief(
     lanes: Dict[int, List[Optional[Sample]]],
-    raw_lanes: Dict[int, List[Sample]],
+    raw_lanes: Dict[int, List[Optional[Sample]]],
     zones: List[ZoneConfig],
     p_loss: float,
     seed: int,
     c_query: Optional[float] = None,
     query_fail_act_threshold: Optional[int] = None,
     rh_guard: bool = False,
+    oracle_p_hat: bool = False,
 ) -> dict:
-    """Successful Query feeds the true (unmasked) next reading into the belief."""
+    """Successful Query feeds the true unmasked sample from that minute into belief next step."""
     rng = random.Random(seed + 17)
-    beliefs = {z.zone_id: ZoneBelief(zone_id=z.zone_id, a=z.a, b=z.b) for z in zones}
+    beliefs = {
+        z.zone_id: ZoneBelief.from_params_file(z.zone_id, a=z.a, b=z.b) for z in zones
+    }
     unmet = {z.zone_id: 0 for z in zones}
     fail_streak = {z.zone_id: 0 for z in zones}
     rh_run = {z.zone_id: 0 for z in zones}
@@ -169,6 +237,10 @@ def run_belief(
                 bel.update(t_obs, h_obs, use_rh=use_rh)
                 queried[z.zone_id] = False
                 fail_streak[z.zone_id] = 0
+            if oracle_p_hat:
+                ph = max(0.01, p_loss)
+            else:
+                ph = estimate_p_hat(raw_lanes[z.zone_id], lane, s)
             states[z.zone_id] = ZoneState(
                 q=bel.q,
                 delta=bel.delta,
@@ -176,7 +248,7 @@ def run_belief(
                 q_at_last_obs=bel.q_at_last_obs,
                 query_fail_streak=fail_streak[z.zone_id],
                 queried_since_obs=queried[z.zone_id],
-                p_hat=max(0.01, p_loss),
+                p_hat=ph,
             )
         rows = schedule(states, zones, cfg, rt)
         for r in rows:
@@ -187,13 +259,13 @@ def run_belief(
                 n_false_dispatch += 1
             elif r.action == Action.QUERY:
                 n_query += 1
-                if query_succeeds(p_loss, cfg.query_retries, rng):
+                got = query_outcome(
+                    raw_lanes[r.zone_id], s, p_loss, cfg.query_retries, rng
+                )
+                if got is not None:
                     queried[r.zone_id] = False
                     fail_streak[r.zone_id] = 0
-                    raw = raw_lanes[r.zone_id]
-                    # next unmasked reading becomes the observation (VoI)
-                    if s + 1 < len(raw):
-                        carry[r.zone_id] = raw[s + 1]
+                    carry[r.zone_id] = got
                     if states[r.zone_id].q < 0.25:
                         n_low_risk_queries += 1
                 else:
@@ -223,9 +295,11 @@ def run_threshold(
     zones: List[ZoneConfig],
     limits: ThresholdLimits,
     use_query: bool,
+    busy_K: int = 3,
 ) -> dict:
     last: Dict[int, Optional[LastValid]] = {z.zone_id: None for z in zones}
     lims = {z.zone_id: limits for z in zones}
+    rt = GatewayRuntime()
     n_query = n_act = n_wait = n_false_dispatch = 0
     n_steps = max(len(v) for v in lanes.values()) if lanes else 0
     for s in range(n_steps):
@@ -237,14 +311,23 @@ def run_threshold(
             if rep is not None and rep[2] == 1 and rep[0] > -100:
                 last[z.zone_id] = LastValid(rep[0], rep[1], age_steps=0)
         actions = threshold_schedule(zones, last, lims, budget=1, use_query=use_query)
+        for zid, a in list(actions.items()):
+            if a == Action.ACT and not rt.inspector_free:
+                actions[zid] = Action.WAIT
+        acted = False
         for a in actions.values():
-            if a == Action.ACT:
+            if a == Action.ACT and not acted:
                 n_act += 1
                 n_false_dispatch += 1
+                rt.busy_remaining = max(1, int(busy_K))
+                acted = True
+            elif a == Action.ACT:
+                n_wait += 1
             elif a == Action.QUERY:
                 n_query += 1
             else:
                 n_wait += 1
+        rt.tick_busy()
     steps = max(1, n_steps * len(zones))
     return {
         "policy": "threshold_query" if use_query else "threshold",
@@ -265,9 +348,11 @@ def run_periodic(
     zones: List[ZoneConfig],
     limits: ThresholdLimits,
     m: int,
+    busy_K: int = 3,
 ) -> dict:
     last: Dict[int, Optional[LastValid]] = {z.zone_id: None for z in zones}
     lims = {z.zone_id: limits for z in zones}
+    rt = GatewayRuntime()
     n_query = n_act = n_wait = n_false_dispatch = 0
     n_steps = max(len(v) for v in lanes.values()) if lanes else 0
     for s in range(n_steps):
@@ -279,14 +364,23 @@ def run_periodic(
             if rep is not None and rep[2] == 1 and rep[0] > -100:
                 last[z.zone_id] = LastValid(rep[0], rep[1], age_steps=0)
         actions = periodic_poll_schedule(zones, s, m, last, lims, budget=1)
+        for zid, a in list(actions.items()):
+            if a == Action.ACT and not rt.inspector_free:
+                actions[zid] = Action.WAIT
+        acted = False
         for a in actions.values():
-            if a == Action.ACT:
+            if a == Action.ACT and not acted:
                 n_act += 1
                 n_false_dispatch += 1
+                rt.busy_remaining = max(1, int(busy_K))
+                acted = True
+            elif a == Action.ACT:
+                n_wait += 1
             elif a == Action.QUERY:
                 n_query += 1
             else:
                 n_wait += 1
+        rt.tick_busy()
     steps = max(1, n_steps * len(zones))
     return {
         "policy": f"periodic_m{m}",

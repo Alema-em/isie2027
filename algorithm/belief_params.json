@@ -1,0 +1,45 @@
+{
+  "utc_fit": "2026-12-08T14:11:05.658355+00:00",
+  "normal": {
+    "mu_t": 21.31749654464549,
+    "mu_h": 52.3174053645305,
+    "var_t": 0.6968768648236822,
+    "var_h": 2.8972900724650215,
+    "n": 12071,
+    "source": "DHT_quiet first half only (split_fit_eval); exclude 12:21:26Z\u201312:28:07Z if present",
+    "fit_rows": 12071,
+    "total_rows": 24142
+  },
+  "excursion": {
+    "mu_t": 39.15953748595375,
+    "mu_h": 50.0,
+    "var_t": 11.439399407021858,
+    "var_h": 25.0,
+    "n": 173,
+    "source": "DHT_disturb T>=30 inside heat windows; RH unused (use_rh=False)",
+    "use_rh": false
+  },
+  "zones": {
+    "1": {
+      "name": "electronics",
+      "a": 0.03,
+      "b": 0.12,
+      "w": 1.5
+    },
+    "2": {
+      "name": "paper",
+      "a": 0.06,
+      "b": 0.25,
+      "w": 1.0
+    },
+    "3": {
+      "name": "supplies",
+      "a": 0.08,
+      "b": 0.3,
+      "w": 0.7
+    }
+  },
+  "a_b": "placeholders kept",
+  "sanity_Tonly_accuracy": 1.0,
+  "sanity_n": 415
+}

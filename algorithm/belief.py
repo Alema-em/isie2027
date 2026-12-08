@@ -52,6 +52,36 @@ class ZoneBelief:
             self.excursion = Gaussian2(mu_t=33.0, mu_h=72.0)
         self.q_at_last_obs = self.q
 
+    @classmethod
+    def from_params_file(
+        cls, zone_id: int, path: Optional[str] = None, **kwargs
+    ) -> "ZoneBelief":
+        """Load fitted normal/excursion Gaussians from belief_params.json if present."""
+        import json
+        from pathlib import Path
+
+        p = Path(path) if path else Path(__file__).resolve().parent / "belief_params.json"
+        a = kwargs.pop("a", 0.05)
+        b = kwargs.pop("b", 0.20)
+        if p.is_file():
+            data = json.loads(p.read_text(encoding="utf-8"))
+            zkey = str(zone_id)
+            if zkey in data.get("zones", {}):
+                a = float(data["zones"][zkey].get("a", a))
+                b = float(data["zones"][zkey].get("b", b))
+            n = data["normal"]
+            e = data["excursion"]
+            bel = cls(
+                zone_id=zone_id,
+                a=a,
+                b=b,
+                normal=Gaussian2(n["mu_t"], n["mu_h"], n["var_t"], n["var_h"]),
+                excursion=Gaussian2(e["mu_t"], e["mu_h"], e["var_t"], e["var_h"]),
+                **kwargs,
+            )
+            return bel
+        return cls(zone_id=zone_id, a=a, b=b, **kwargs)
+
     def _predict_q_only(self, q: float, steps: int = 1) -> float:
         for _ in range(max(0, steps)):
             q = self.a * (1.0 - q) + (1.0 - self.b) * q

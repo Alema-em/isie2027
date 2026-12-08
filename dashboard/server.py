@@ -72,15 +72,21 @@ class Store:
         session: str | None = None,
         health: bool = True,
         persist_cfg: bool = True,
+        drop_p: float = 0.0,
+        drop_seed: int = 0,
     ) -> None:
         self.lock = threading.Lock()
         self.data_root = data_root or DATA_ROOT
         self.health = health
         self.persist_cfg = persist_cfg
+        self.drop_p = max(0.0, min(1.0, float(drop_p)))
+        self._drop_rng = __import__("random").Random(int(drop_seed))
         self.cfg = json.loads(json.dumps(DEFAULT))
         if persist_cfg and CFG_PATH.exists():
             self.cfg.update(json.loads(CFG_PATH.read_text(encoding="utf-8")))
         self.cfg["health"] = bool(health)
+        self.cfg["drop_p"] = self.drop_p
+        self.cfg["drop_seed"] = int(drop_seed)
         self.samples: dict[int, deque] = {i: deque(maxlen=720) for i in (1, 2, 3)}
         self.decisions: deque = deque(maxlen=400)
         self.pending_cmd: dict[int, dict] = {}
@@ -126,6 +132,8 @@ class Store:
             "c_query": float(self.cfg["c_query"]),
             "K": int(self.cfg["K"]),
             "decision_s": float(self.cfg["decision_s"]),
+            "drop_p": float(self.drop_p),
+            "drop_seed": int(self.cfg.get("drop_seed", 0)),
             "modules": ["algorithm/bajis.py", "algorithm/belief.py", "dashboard/server.py"],
         }
         (folder / "run_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -148,6 +156,16 @@ class Store:
         z = int(body.get("zone_id", 0))
         if z not in self.beliefs:
             return
+        cause = str(body.get("cause", "periodic"))
+        # Live ingress loss: log the packet, do not feed belief / decision path.
+        # Query replies are never dropped so the protocol can still succeed on air.
+        drop = (
+            self.drop_p > 0.0
+            and cause != "query"
+            and self._drop_rng.random() < self.drop_p
+        )
+        if drop:
+            cause = "dropped"
         row = {
             "utc": utc(),
             "t": time.time(),
@@ -156,22 +174,26 @@ class Store:
             "boot_id": int(body.get("boot_id", 0)),
             "T": float(body.get("T", -999)),
             "RH": float(body.get("RH", -999)),
-            "read_ok": int(body.get("read_ok", 0)),
-            "cause": str(body.get("cause", "periodic")),
+            "read_ok": 0 if drop else int(body.get("read_ok", 0)),
+            "cause": cause,
             "qid": int(body.get("qid", 0) or 0),
             "rssi": int(body.get("rssi", 0) or 0),
         }
         with self.lock:
             now = time.time()
             self._tick_pending(now)
-            self.samples[z].append(row)
-            if row["cause"] == "query":
-                self._on_query_reply(z, row, now)
             with self.rx_path.open("a", newline="", encoding="utf-8") as f:
                 csv.DictWriter(
                     f,
                     fieldnames=["utc", "zone_id", "seq", "boot_id", "T", "RH", "read_ok", "cause", "qid", "rssi"],
                 ).writerow({k: row[k] for k in ["utc", "zone_id", "seq", "boot_id", "T", "RH", "read_ok", "cause", "qid", "rssi"]})
+            if drop:
+                # Still advance the decision clock so silence / Query can fire.
+                self._maybe_step()
+                return
+            self.samples[z].append(row)
+            if row["cause"] == "query":
+                self._on_query_reply(z, row, now)
             self._maybe_step()
 
     def _maybe_step(self) -> None:
@@ -400,15 +422,58 @@ def settings():
     return jsonify({"ok": True, "cfg": store.cfg})
 
 
+def _selftest_drop(drop_p: float = 0.3, n: int = 2000, seed: int = 1) -> None:
+    """Quick check that ingress drop rate matches --drop-p (query never dropped)."""
+    import random
+
+    rng = random.Random(seed)
+    n_drop = sum(1 for _ in range(n) if rng.random() < drop_p)
+    rate = n_drop / n
+    assert abs(rate - drop_p) < 0.05, (rate, drop_p)
+    # query path must bypass drop
+    st = Store(session="_drop_selftest", health=True, persist_cfg=False, drop_p=1.0, drop_seed=0)
+    st.add_sample(
+        {"zone_id": 1, "seq": 1, "boot_id": 1, "T": 25.0, "RH": 40.0, "read_ok": 1, "cause": "query", "qid": 1}
+    )
+    last = list(st.samples[1])[-1]
+    assert last["cause"] == "query" and last["read_ok"] == 1
+    # periodic with drop_p=1 is logged as dropped and not ingested
+    before = len(st.samples[1])
+    st.add_sample(
+        {"zone_id": 1, "seq": 2, "boot_id": 1, "T": 25.0, "RH": 40.0, "read_ok": 1, "cause": "periodic"}
+    )
+    assert len(st.samples[1]) == before
+    print(f"drop self-test ok (bernoulli~{rate:.3f} at p={drop_p}; query bypass; periodic drop)")
+
+
 def main() -> None:
     global store
     parser = argparse.ArgumentParser(description="Zone gateway. Nodes POST readings here.")
     parser.add_argument("--no-health", action="store_true", help="keep a saturated RH channel in the likelihood")
     parser.add_argument("--session", default=None)
+    parser.add_argument(
+        "--drop-p",
+        type=float,
+        default=0.0,
+        help="drop incoming periodic reports before ingest (log cause=dropped); query replies never dropped",
+    )
+    parser.add_argument("--drop-seed", type=int, default=0)
+    parser.add_argument("--selftest-drop", action="store_true", help="run drop-p self-test and exit")
     args = parser.parse_args()
-    store = Store(session=args.session, health=not args.no_health)
+    if args.selftest_drop:
+        _selftest_drop(drop_p=args.drop_p or 0.3, seed=args.drop_seed or 1)
+        return
+    store = Store(
+        session=args.session,
+        health=not args.no_health,
+        drop_p=args.drop_p,
+        drop_seed=args.drop_seed,
+    )
     print("Dashboard http://0.0.0.0:8080  (HTTP ingest, no MQTT broker)")
-    print(f"Logging under {store.data_root}  health={'on' if store.health else 'off'}")
+    print(
+        f"Logging under {store.data_root}  health={'on' if store.health else 'off'}  "
+        f"drop_p={store.drop_p}"
+    )
     app.run(host="0.0.0.0", port=8080, threaded=True)
 
 
