@@ -1,4 +1,4 @@
-"""Local ISIE dashboard. Nodes POST readings here. No MQTT broker required.
+"""HTTP gateway. Nodes POST readings here. No MQTT broker required.
 
 Run:  python server.py
 Open: http://127.0.0.1:8080
@@ -402,7 +402,7 @@ def settings():
 
 def main() -> None:
     global store
-    parser = argparse.ArgumentParser(description="ISIE gateway. Nodes POST readings here.")
+    parser = argparse.ArgumentParser(description="Zone gateway. Nodes POST readings here.")
     parser.add_argument("--no-health", action="store_true", help="keep a saturated RH channel in the likelihood")
     parser.add_argument("--session", default=None)
     args = parser.parse_args()

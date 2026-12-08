@@ -1,4 +1,4 @@
-"""Multi-zone sanity harness. Not paper evidence.
+"""Multi-zone sanity harness.
 
 - Act holds zone at c=0 until the trace excursion ends; readings follow post-reset state
 - episode counts come from the trace, not the chopped reset copy
@@ -373,7 +373,7 @@ def main() -> None:
         total_eps += count_trace_episodes(tr, [z.zone_id for z in zones])
 
     print(
-        "Sanity harness v2 (NOT paper evidence) | "
+        "Sanity harness v2 | "
         f"N=3 steps={steps} p_loss={loss_p} hetero={hetero} mismatch={mismatch}"
     )
     print(f"trace excursion episodes across seeds: {total_eps}")
@@ -433,7 +433,6 @@ def main() -> None:
         w.writeheader()
         w.writerows(rows)
     print(f"wrote {out}")
-    print("Do not send this table to Sir as a BAJIS result.")
 
 
 if __name__ == "__main__":

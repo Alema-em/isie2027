@@ -264,7 +264,7 @@ def main() -> None:
     p.add_argument(
         "--selftest-harness",
         action="store_true",
-        help="Run fixed synthetic delay harness once (sanity; not paper evidence)",
+        help="Run the synthetic delay harness once",
     )
     args = p.parse_args()
 

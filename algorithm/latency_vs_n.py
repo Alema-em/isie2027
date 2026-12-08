@@ -19,7 +19,7 @@ OUT = ROOT / "figures"
 
 
 def zones_n(n: int) -> list[ZoneConfig]:
-    # cycle the paper weights
+    # cycle the zone weights
     weights = [1.5, 1.0, 0.7]
     out = []
     for i in range(1, n + 1):

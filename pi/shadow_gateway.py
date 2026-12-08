@@ -538,7 +538,7 @@ def run_mqtt(host: str, period: float, sess: Path, K: int, n_zones: int, run_id:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="ISIE shadow gateway (Wait/Query/Act)")
+    p = argparse.ArgumentParser(description="Shadow gateway (Wait/Query/Act)")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--mqtt", action="store_true")
     p.add_argument("--selftest", action="store_true")

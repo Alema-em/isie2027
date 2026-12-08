@@ -1,4 +1,4 @@
-"""Summarize a shadow_decisions.csv for Sir update."""
+"""Summarize a shadow_decisions.csv."""
 
 from __future__ import annotations
 

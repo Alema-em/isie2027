@@ -1,6 +1,6 @@
 """Belief-age inspection scheduling.
 
-Wait, Query or Act. Query buys a reading. See docs/QUERY_BEFORE_DISPATCH.md.
+Wait, Query or Act. Query buys a reading. Act is logged only.
 """
 
 from __future__ import annotations

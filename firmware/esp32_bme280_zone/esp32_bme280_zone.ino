@@ -1,5 +1,5 @@
 /*
- * ISIE 2027 — ESP32 + BME280 zone node.
+ * ESP32 + BME280 zone node.
  * Persistent boot_id via NVS; non-blocking Wi-Fi/MQTT.
  * Telemetry: zone/{ZONE_ID}/telemetry
  * Query downlink: zone/{ZONE_ID}/cmd  (payload JSON {"cmd":"query",...} or any non-empty)
