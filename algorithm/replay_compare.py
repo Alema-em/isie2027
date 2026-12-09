@@ -194,7 +194,10 @@ def run_belief(
     """Successful Query feeds the true unmasked sample from that minute into belief next step."""
     rng = random.Random(seed + 17)
     beliefs = {
-        z.zone_id: ZoneBelief.from_params_file(z.zone_id, a=z.a, b=z.b) for z in zones
+        z.zone_id: ZoneBelief.from_params_file(
+            z.zone_id, a=z.a, b=z.b, learn_baseline=False
+        )
+        for z in zones
     }
     unmet = {z.zone_id: 0 for z in zones}
     fail_streak = {z.zone_id: 0 for z in zones}
@@ -254,7 +257,8 @@ def run_belief(
                 queried_since_obs=queried[z.zone_id],
                 p_hat=ph,
             )
-        rows = schedule(states, zones, cfg, rt)
+        # Frozen paper tables: no correlated-silence extension.
+        rows = schedule(states, zones, cfg, rt, correlated_silence=False)
         for r in rows:
             unmet[r.zone_id] = states[r.zone_id].unmet
             queried[r.zone_id] = states[r.zone_id].queried_since_obs

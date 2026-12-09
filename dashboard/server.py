@@ -107,9 +107,18 @@ class Store:
 
     def _reset_beliefs(self) -> None:
         self.beliefs = {}
+        params = (ROOT / "algorithm" / "belief_params.json")
         for k, z in self.cfg["zones"].items():
             i = int(k)
-            self.beliefs[i] = ZoneBelief(zone_id=i, a=float(z["a"]), b=float(z["b"]))
+            # Live / held-out: online baseline on (floors σ_T to 1.5 °C).
+            self.beliefs[i] = ZoneBelief.from_params_file(
+                i,
+                path=str(params) if params.is_file() else None,
+                a=float(z["a"]),
+                b=float(z["b"]),
+                learn_online=True,
+                learn_baseline=True,
+            )
             self.rh_sat[i] = 0
 
     def open_session(self, name: str) -> None:
@@ -296,11 +305,29 @@ class Store:
                 }
             )
 
+    def _n_silent_now(self, now: float) -> int:
+        """Zones with no valid report in the current decision window."""
+        win = float(self.cfg.get("decision_s", 60)) + 2.0
+        n = 0
+        for i, dq in self.samples.items():
+            recent = [s for s in dq if now - s["t"] <= win]
+            ok = [s for s in recent if s["read_ok"] == 1 and s["T"] > -100]
+            if not ok:
+                n += 1
+        return n
+
     def _expire(self, zone: int, pend: dict) -> None:
         qid = int(pend["qid"])
         self.expired_qids.add(qid)
-        self.fail[zone] = self.fail.get(zone, 0) + 1
         self.queried[zone] = False
+        now = time.time()
+        # Correlated silence: do not grow failed-query streaks when ≥2 zones are quiet.
+        if self._n_silent_now(now) >= 2:
+            self._log_query(
+                qid, zone, int(pend["attempts"]), float(pend["t_sent"]), "", "timeout_fail_correlated"
+            )
+            return
+        self.fail[zone] = self.fail.get(zone, 0) + 1
         self._log_query(qid, zone, int(pend["attempts"]), float(pend["t_sent"]), "", "timeout_fail")
 
     def _on_query_reply(self, zone: int, row: dict, now: float) -> None:

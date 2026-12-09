@@ -124,7 +124,10 @@ def run_bajis(
 
     rng = random.Random(seed + 17)
     beliefs = {
-        z.zone_id: ZoneBelief.from_params_file(z.zone_id, a=z.a, b=z.b) for z in zones
+        z.zone_id: ZoneBelief.from_params_file(
+            z.zone_id, a=z.a, b=z.b, learn_baseline=False
+        )
+        for z in zones
     }
     unmet = {z.zone_id: 0 for z in zones}
     fail = {z.zone_id: 0 for z in zones}
@@ -170,7 +173,7 @@ def run_bajis(
                 queried_since_obs=queried[z.zone_id],
                 p_hat=bel.p_hat,
             )
-        for r in schedule(states, zones, cfg, rt):
+        for r in schedule(states, zones, cfg, rt, correlated_silence=False):
             unmet[r.zone_id] = states[r.zone_id].unmet
             queried[r.zone_id] = states[r.zone_id].queried_since_obs
             if r.action == Action.ACT:

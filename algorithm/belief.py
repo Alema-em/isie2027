@@ -33,6 +33,15 @@ class Gaussian2:
         )
 
 
+# Online normal baseline (PROTOCOL_NIGHTS_HELD_OUT.md). Locked before heldout-v1.
+BASELINE_ALPHA = 0.02
+BASELINE_Q_FREEZE = 0.25
+BASELINE_SIGMA_T_MIN = 1.5
+BASELINE_SIGMA_H_MIN = 5.0
+BASELINE_DMU_T_MAX = 0.5
+BASELINE_DMU_H_MAX = 2.0
+
+
 @dataclass
 class ZoneBelief:
     zone_id: int
@@ -46,6 +55,14 @@ class ZoneBelief:
     excursion: Optional[Gaussian2] = None
     # --- online link + drift learning (Dirichlet / Beta priors) ---
     learn_online: bool = True
+    # --- online normal baseline (ambient drift); off for frozen paper tables ---
+    learn_baseline: bool = True
+    baseline_alpha: float = BASELINE_ALPHA
+    baseline_q_freeze: float = BASELINE_Q_FREEZE
+    baseline_sigma_t_min: float = BASELINE_SIGMA_T_MIN
+    baseline_sigma_h_min: float = BASELINE_SIGMA_H_MIN
+    baseline_dmu_t_max: float = BASELINE_DMU_T_MAX
+    baseline_dmu_h_max: float = BASELINE_DMU_H_MAX
     link_trials: float = 0.0
     link_losses: float = 0.0
     p_hat: float = 0.05
@@ -61,11 +78,19 @@ class ZoneBelief:
 
     def __post_init__(self) -> None:
         if self.normal is None:
-            self.normal = Gaussian2(mu_t=26.0, mu_h=50.0)
+            self.normal = Gaussian2(mu_t=26.0, mu_h=50.0, var_t=4.0, var_h=25.0)
         if self.excursion is None:
             self.excursion = Gaussian2(mu_t=33.0, mu_h=72.0)
+        # Floor only for the online-baseline extension; frozen paper fits keep raw σ.
+        if self.learn_baseline:
+            self._floor_normal_spread()
         self.q_at_last_obs = self.q
         self.p_hat = max(0.01, float(self.p_hat))
+
+    def _floor_normal_spread(self) -> None:
+        assert self.normal is not None
+        self.normal.var_t = max(self.normal.var_t, self.baseline_sigma_t_min**2)
+        self.normal.var_h = max(self.normal.var_h, self.baseline_sigma_h_min**2)
 
     @classmethod
     def from_params_file(
@@ -192,6 +217,43 @@ class ZoneBelief:
         if self.learn_online:
             # soft EM-style count between last posterior and new posterior
             self._count_transition(q_prev, self.q)
+        # Learn baseline from the pre-update belief (still "looked normal"), then freeze
+        # once the new posterior says excursion. Heat must not teach heat as normal.
+        self._maybe_learn_baseline(t, h, q_before=q_prev, learn_rh=use_rh)
+
+    def _maybe_learn_baseline(
+        self, t: float, h: float, *, q_before: float, learn_rh: bool = True
+    ) -> None:
+        """EMA-update normal (mu, var) while belief says normal; freeze on excursions."""
+        if not self.learn_baseline:
+            return
+        assert self.normal is not None
+        if q_before >= self.baseline_q_freeze:
+            return
+        a = float(self.baseline_alpha)
+        # Temperature mean with per-update step cap
+        dmu_t = a * (t - self.normal.mu_t)
+        cap_t = float(self.baseline_dmu_t_max)
+        if dmu_t > cap_t:
+            dmu_t = cap_t
+        elif dmu_t < -cap_t:
+            dmu_t = -cap_t
+        self.normal.mu_t += dmu_t
+        # EMA variance toward squared residual; floor at sigma_min
+        resid_t = t - self.normal.mu_t
+        self.normal.var_t = (1.0 - a) * self.normal.var_t + a * (resid_t * resid_t)
+        self.normal.var_t = max(self.normal.var_t, self.baseline_sigma_t_min**2)
+        if learn_rh:
+            dmu_h = a * (h - self.normal.mu_h)
+            cap_h = float(self.baseline_dmu_h_max)
+            if dmu_h > cap_h:
+                dmu_h = cap_h
+            elif dmu_h < -cap_h:
+                dmu_h = -cap_h
+            self.normal.mu_h += dmu_h
+            resid_h = h - self.normal.mu_h
+            self.normal.var_h = (1.0 - a) * self.normal.var_h + a * (resid_h * resid_h)
+            self.normal.var_h = max(self.normal.var_h, self.baseline_sigma_h_min**2)
 
     def peak(self) -> float:
         return max(self.q, 1.0 - self.q)

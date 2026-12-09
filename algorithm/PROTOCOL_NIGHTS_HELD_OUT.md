@@ -90,6 +90,8 @@ Evaluation is growing through Fri: held-out nights + optional Intel scaling para
 
 ## Order (do not reorder)
 1. ~~Pull `DHT_drop03`; live vs replay.~~ Done.  
-2. This protocol (+ baseline knobs + 1 pkt/min) committed **before** code.  
+2. ~~This protocol (+ baseline knobs + 1 pkt/min) committed **before** code.~~ Done (`390a134`).  
 3. Wed: implement online normal baseline + correlated silence → tag **`heldout-v1`**.  
-4. Then held-out nights on frozen tag only.
+   - Code: `belief.py` (`learn_baseline`), `bajis.schedule(correlated_silence=…)`, live `server._expire` skip on `S≥2`, firmware POST once/min.  
+   - Paper replay keeps `learn_baseline=False` and `correlated_silence=False`.  
+4. Flash DHT11 nodes with 1 pkt/min firmware, then held-out nights on frozen tag only.

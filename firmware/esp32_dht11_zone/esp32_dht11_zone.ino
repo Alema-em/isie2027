@@ -132,8 +132,13 @@ void loop() {
   if (now - lastSampleMs < SAMPLE_MS) return;
   lastSampleMs = now;
   bool due = now - lastReportMs >= REPORT_PERIOD_MS;
-  if (due) lastReportMs = now;
-  // Every 5 s sample is sent so the dashboard stays live.
-  // "periodic" still marks the 60 s report the scheduler treats as one step.
-  emitSample(due ? "periodic" : "sample", 0, true);
+  if (due) {
+    lastReportMs = now;
+    // Held-out nights: one POST per minute so 30% loss can open the Query gate.
+    emitSample("periodic", 0, true);
+  } else {
+    // Serial-only between reports (no HTTP) — keeps Serial Monitor live.
+    emitSample("sample", 0, false);
+  }
 }
+

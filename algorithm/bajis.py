@@ -214,15 +214,36 @@ def _act_reason(state: ZoneState, zcfg: ZoneConfig, cfg: BajisConfig, G: float) 
     return "other"
 
 
+def silent_zone_ids(states: Dict[int, ZoneState], *, min_delta: int = 1) -> List[int]:
+    """Zones with no valid report in the current decision window (delta >= 1)."""
+    return [zid for zid, st in states.items() if st.delta >= min_delta]
+
+
+def correlated_silence_active(states: Dict[int, ZoneState], *, min_delta: int = 1) -> bool:
+    """Pre-registered rule: S >= 2 silent zones => shared infrastructure suspicion."""
+    return len(silent_zone_ids(states, min_delta=min_delta)) >= 2
+
+
 def schedule(
     states: Dict[int, ZoneState],
     zones: Sequence[ZoneConfig],
     cfg: BajisConfig | None = None,
     runtime: GatewayRuntime | None = None,
+    *,
+    correlated_silence: bool | None = None,
 ) -> List[DecisionRow]:
     cfg = cfg or BajisConfig()
     runtime = runtime or GatewayRuntime()
     runtime.steps_total += 1
+
+    # Default on: held-out / live extension. Paper table scripts pass False.
+    if correlated_silence is None:
+        correlated_silence = True
+    corr = bool(correlated_silence) and correlated_silence_active(states)
+    if corr:
+        # Do not escalate failed_query / silent Acts from a shared outage this step.
+        for zid in silent_zone_ids(states):
+            states[zid].query_fail_streak = 0
 
     meta = []
     for z in zones:
@@ -262,6 +283,13 @@ def schedule(
             break
 
     out: List[DecisionRow] = []
+    # Under correlated silence, suppress Query as well as failed_query Act: a shared
+    # outage will not answer, and querying every zone only burns the attempt budget.
+    if corr:
+        query_before.clear()
+        act_zone = None
+
+    logged_corr = False
     for z, L_act, L_wait, G, G_F, evi_val in meta:
         st = states[z.zone_id]
         reason = ""
@@ -272,7 +300,7 @@ def schedule(
             runtime.busy_remaining = max(1, int(cfg.inspect_duration_K))
             runtime.busy_zone = z.zone_id
             runtime.acts_issued += 1
-        elif z.zone_id in query_before or _can_query(st, cfg, evi_val):
+        elif (not corr) and (z.zone_id in query_before or _can_query(st, cfg, evi_val)):
             action = Action.QUERY
             reason = "query_before_act" if z.zone_id in query_before else (
                 "stale" if st.delta >= 1 else "uncertain"
@@ -283,6 +311,9 @@ def schedule(
                 st.unmet += 1
         else:
             action = Action.WAIT
+            if corr and st.delta >= 1 and not logged_corr:
+                reason = "gateway_or_link_fault"
+                logged_corr = True
             if G > 0:
                 st.unmet += 1
 

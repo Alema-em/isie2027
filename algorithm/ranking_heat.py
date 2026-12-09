@@ -25,7 +25,12 @@ def g_age(d, kappa=1.0):
 
 def run_rank(lanes, raw, zones, p_loss, seed, excursion, mode):
     rng = random.Random(seed + 17)
-    beliefs = {z.zone_id: ZoneBelief.from_params_file(z.zone_id, a=z.a, b=z.b) for z in zones}
+    beliefs = {
+        z.zone_id: ZoneBelief.from_params_file(
+            z.zone_id, a=z.a, b=z.b, learn_baseline=False
+        )
+        for z in zones
+    }
     unmet = {z.zone_id: 0 for z in zones}
     fail = {z.zone_id: 0 for z in zones}
     queried = {z.zone_id: False for z in zones}
@@ -76,7 +81,7 @@ def run_rank(lanes, raw, zones, p_loss, seed, excursion, mode):
             else:
                 score = (H2(st.q) + g_age(st.delta) + st.q) / 3
             meta.append((z, G, evi_val, score, st))
-        rows = schedule(states, zones, cfg, rt)
+        rows = schedule(states, zones, cfg, rt, correlated_silence=False)
         eligible = [(z, G, evi_val, score, st) for z, G, evi_val, score, st in meta if G > 0]
         act_id = None
         if rt.inspector_free and eligible:
