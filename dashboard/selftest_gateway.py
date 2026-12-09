@@ -1,10 +1,11 @@
 """Gateway self-tests. Uses a temp folder, not a live session.
 
-1. A zone that never answers reaches fail=2 and is escalated.
+1. A zone that never answers reaches fail=2 and is escalated (others still report).
 2. A zone that answers on the second attempt is not escalated.
 3. A late reply after the command expired does not clear the fail count.
 4. With health on, a second step at 21 C / 100 % RH does not Act.
 5. A fresh report clears a fail streak, so the zone is not dispatched.
+6. When ≥2 zones are silent, query timeouts do not grow the fail streak.
 """
 
 from __future__ import annotations
@@ -26,6 +27,28 @@ import server  # noqa: E402
 def _rows(path: Path) -> list[dict]:
     with path.open(newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
+
+
+def _keep_others_reporting(store: server.Store, now: float, silent: set[int]) -> None:
+    """Fresh samples so only `silent` zones count as S for correlated-silence."""
+    for z in (1, 2, 3):
+        if z in silent:
+            continue
+        store.samples[z].append(
+            {
+                "t": now,
+                "utc": server.utc_from(now) if hasattr(server, "utc_from") else "",
+                "zone_id": z,
+                "seq": 1,
+                "boot_id": 1,
+                "T": 22.0,
+                "RH": 50.0,
+                "read_ok": 1,
+                "cause": "sample",
+                "qid": 0,
+                "rssi": 0,
+            }
+        )
 
 
 def _issue(store: server.Store, zone: int, now: float) -> int:
@@ -52,11 +75,14 @@ def _exhaust(store: server.Store, now: float) -> None:
 def test_never_answers(folder: Path) -> None:
     store = server.Store(data_root=folder, session="never", health=True, persist_cfg=False)
     t0 = 1_000_000.0
+    # S=1: zones 2 and 3 keep reporting so the ladder still escalates zone 1.
+    _keep_others_reporting(store, t0, silent={1})
     _issue(store, 1, t0)
     _exhaust(store, t0)
     assert store.fail[1] == 1, store.fail
     assert 1 not in store.pending_cmd
     t1 = t0 + 40.0
+    _keep_others_reporting(store, t1, silent={1})
     _issue(store, 1, t1)
     _exhaust(store, t1)
     assert store.fail[1] == 2, store.fail
@@ -64,15 +90,35 @@ def test_never_answers(folder: Path) -> None:
     assert outcomes.count("retry") == 4, outcomes
     assert outcomes.count("timeout_fail") == 2, outcomes
     st = ZoneState(q=0.2, delta=2, query_fail_streak=store.fail[1], queried_since_obs=False, p_hat=0.05, q_at_last_obs=0.1)
-    rows = schedule({1: st}, [ZoneConfig(1, "electronics", 1.5, a=0.03, b=0.12)])
+    # Single-zone schedule: no correlated silence.
+    rows = schedule(
+        {1: st},
+        [ZoneConfig(1, "electronics", 1.5, a=0.03, b=0.12)],
+        correlated_silence=True,
+    )
     assert rows[0].action == Action.ACT, rows[0]
     assert rows[0].act_reason == "failed_query", rows[0].act_reason
     print("SELFTEST never-answers: fail=2, Act reason=failed_query")
 
 
+def test_correlated_silence_no_fail_increment(folder: Path) -> None:
+    store = server.Store(data_root=folder, session="corr", health=True, persist_cfg=False)
+    t0 = 2_000_000.0
+    # No samples anywhere → S=3; timeouts must not grow fail streaks.
+    _issue(store, 1, t0)
+    _issue(store, 2, t0)
+    _exhaust(store, t0)
+    assert store.fail[1] == 0, store.fail
+    assert store.fail[2] == 0, store.fail
+    outcomes = [r["outcome"] for r in _rows(store.q_path)]
+    assert outcomes.count("timeout_fail_correlated") >= 2, outcomes
+    print("SELFTEST correlated-silence: fail stays 0, timeout_fail_correlated logged")
+
+
 def test_answers_on_second(folder: Path) -> None:
     store = server.Store(data_root=folder, session="second", health=True, persist_cfg=False)
     t0 = time.time()
+    _keep_others_reporting(store, t0, silent={1})
     qid = _issue(store, 1, t0)
     store._tick_pending(t0 + 10.0)
     assert store.pending_cmd[1]["attempts"] == 2
@@ -102,6 +148,7 @@ def test_answers_on_second(folder: Path) -> None:
 def test_stale_reply(folder: Path) -> None:
     store = server.Store(data_root=folder, session="stale", health=True, persist_cfg=False)
     t0 = 1_000_000.0
+    _keep_others_reporting(store, t0, silent={1})
     qid = _issue(store, 1, t0)
     _exhaust(store, t0)
     assert store.fail[1] == 1
@@ -159,6 +206,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         test_never_answers(root / "a")
+        test_correlated_silence_no_fail_increment(root / "a2")
         test_answers_on_second(root / "b")
         test_stale_reply(root / "c")
         test_health(root / "d")

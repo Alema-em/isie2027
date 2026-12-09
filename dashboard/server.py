@@ -316,13 +316,13 @@ class Store:
                 n += 1
         return n
 
-    def _expire(self, zone: int, pend: dict) -> None:
+    def _expire(self, zone: int, pend: dict, now: float | None = None) -> None:
         qid = int(pend["qid"])
         self.expired_qids.add(qid)
         self.queried[zone] = False
-        now = time.time()
+        t = time.time() if now is None else float(now)
         # Correlated silence: do not grow failed-query streaks when ≥2 zones are quiet.
-        if self._n_silent_now(now) >= 2:
+        if self._n_silent_now(t) >= 2:
             self._log_query(
                 qid, zone, int(pend["attempts"]), float(pend["t_sent"]), "", "timeout_fail_correlated"
             )
@@ -355,7 +355,7 @@ class Store:
         for z, pend in self.pending_cmd.items():
             age = now - float(pend.get("t_first", pend.get("t_sent", now)))
             if age > 35.0:
-                self._expire(z, pend)
+                self._expire(z, pend, now=now)
                 done.append(z)
                 continue
             if now - float(pend.get("t_sent", now)) < 10.0:
@@ -365,7 +365,7 @@ class Store:
                 pend["t_sent"] = now
                 self._log_query(int(pend["qid"]), z, int(pend["attempts"]), now, "", "retry")
             else:
-                self._expire(z, pend)
+                self._expire(z, pend, now=now)
                 done.append(z)
         for z in done:
             self.pending_cmd.pop(z, None)
