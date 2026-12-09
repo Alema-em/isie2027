@@ -1,0 +1,268 @@
+\documentclass[conference,a4paper]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[caption=false]{subfig}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepgfplotslibrary{groupplots}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds,shapes.geometric}
+
+\definecolor{mred}{rgb}{1,0,0}
+\newcommand{\alema}[1]{{\leavevmode\color{mred}{#1}}}
+\newcommand{\TBD}[1][]{{\leavevmode\color{mred}\textbf{TBD}#1}}
+
+\begin{document}
+
+\title{Belief-Age-Aware Inspection Scheduling for Lossy Multi-Zone Industrial Storage Monitoring on an Edge Gateway}
+
+\author{\IEEEauthorblockN{Alema Emran\IEEEauthorrefmark{1},
+Mithun Mukherjee\IEEEauthorrefmark{1},
+Hena Mukkath\IEEEauthorrefmark{1},
+Mian~Guo\IEEEauthorrefmark{2},
+Pranav M. Pawar\IEEEauthorrefmark{1}, and
+Qi Zhang\IEEEauthorrefmark{3}}
+\IEEEauthorblockA{\IEEEauthorrefmark{1}BITS Pilani, Dubai Campus, UAE\\
+\IEEEauthorrefmark{2}Guangdong Polytechnic Normal University, China\\
+\IEEEauthorrefmark{3}Aarhus University, Denmark}}
+
+\maketitle
+
+\begin{abstract}
+Storage zones need a physical check when temperature or humidity leaves range, and a small site usually has one inspector free at a time.
+ESP32 nodes send DHT11 readings to a Raspberry~Pi over Wi-Fi, but packets drop and nodes go silent, so the gateway's last reading is often old.
+The Pi keeps a per-zone excursion belief and its age, and each minute chooses Wait, Query, or Act.
+Query asks for one fresh reading when that reading could change Wait versus Act; Act sends the inspector.
+Online, the gateway learns per-zone link loss, drift rates, and a normal temperature baseline, and it treats simultaneous multi-zone silence as a shared outage rather than a dead node.
+\alema{Held-out detection and false-dispatch numbers: \TBD.}
+\end{abstract}
+
+\begin{IEEEkeywords}
+Industrial IoT, belief age, query-before-dispatch, inspection scheduling, edge gateway
+\end{IEEEkeywords}
+
+% ============================================================
+\section{Introduction}
+\label{sec:intro}
+
+Industrial storage holds electronics, paper and packaging, and general supplies that degrade when temperature or humidity stays out of range.
+A low-cost wireless node can sit in each zone, but the response is still a person walking over to check it.
+In a small site only one inspection can be under way, and that inspection keeps the inspector busy for several minutes.
+
+Wi-Fi packets are delayed or dropped and a node can reset or go silent, so the gateway's belief about a zone gets older between deliveries~\cite{sisinni2018iiot}.
+A threshold on the last reading ignores that age: a zone last seen normal ten steps ago is treated like a zone reporting normal now.
+A silent zone that was hot keeps triggering inspections; a silent zone that was normal is never checked; a shared outage can look like many dead nodes at once.
+
+The gateway in this paper is a Raspberry~Pi.
+For each zone it keeps a belief that the zone is in an excursion and the age of that belief.
+Once a minute it chooses Wait, Query, or Act.
+Query asks the node for one reading (up to three attempts).
+Act sends the inspector.
+The Pi queries when a fresh reading could change Wait versus Act, learns each zone's link and normal baseline online, and separates a single dead node from a dead network.
+
+The contributions are:
+\begin{itemize}
+  \item A Wait/Query/Act policy with per-zone belief and belief age, an EVI-valued query, failed-query escalation, and one busy inspector (Sec.~\ref{sec:method}).
+  \item Online adaptation on the gateway: per-zone loss $\hat p_i$, drift $(a_i,b_i)$, normal baseline, and correlated-silence handling (Sec.~\ref{sec:learning}--\ref{sec:corr}).
+  \item A hardware evaluation on ESP32/DHT11 with a pre-registered held-out protocol (scripted heat, unplugs, network outages, quiet nights), live logs, and fair-baseline replay (Sec.~\ref{sec:setup}--\ref{sec:results}).
+\end{itemize}
+
+% ============================================================
+\section{Related Work}
+\label{sec:related}
+
+\textit{Freshness.}
+The age of information is the time since the newest delivered update was generated~\cite{kaul2012aoi,yates2021aoi}.
+Most of that work chooses when a source should transmit~\cite{kadota2018aoi}.
+Here the age belongs to a belief used to choose Wait, Query, or Act.
+Our earlier Graduate Forum note studies belief-age gating for intermittent sensing~\cite{emran2027compsnet}.
+
+\textit{Scarce inspections.}
+Serving several Markov processes under a budget is a restless bandit~\cite{whittle1988restless} and, in general, a POMDP~\cite{kaelbling1998pomdp}.
+Myopic sensing and Whittle indices are optimal in restricted cases~\cite{zhao2008myopic,liu2010indexability}.
+Those results do not include a cheap query beside an expensive inspection on a lossy reporting link.
+
+\textit{Value of a reading.}
+Krause and Guestrin select observations by their effect on a later decision~\cite{krause2005voi}.
+Related ideas appear in adaptive sampling~\cite{alippi2010adaptive} and remote estimation under freshness constraints~\cite{kam2018effective}.
+We tie that choice to a physical inspection that only one zone can receive.
+
+\textit{Industrial monitoring.}
+WirelessHART and later IIoT deployments emphasize reliability and energy~\cite{song2008wirelesshart,sisinni2018iiot}.
+Commodity Wi-Fi nodes cost less and drop more packets---that is the link in this testbed.
+Condition-based maintenance starts an inspection from a monitored condition~\cite{jardine2006cbm}.
+
+% ============================================================
+\section{System Model}
+\label{sec:system}
+
+\input{fig_system_query_final}
+
+A facility has $N$ zones with weights $w_i$ (we use $w=(1.5,1.0,0.7)$).
+Each zone has an ESP32+DHT11 node that posts $[T,\mathrm{RH}]$ with a sequence number over Wi-Fi HTTP.
+The Raspberry~Pi gateway ingests reports, keeps belief $q_{i,t}$ and age $\Delta_{i,t}$, runs query timers, and chooses $u_{i,t}\in\{\mathrm{Wait},\mathrm{Query},\mathrm{Act}\}$.
+The decision period is $60$\,s.
+Act occupies the inspector for $K=3$ steps; at most one Act starts per step.
+
+Let $c_{i,t}\in\{0,1\}$ be the latent excursion state with Markov rates $(a_i,b_i)$.
+On a miss the gateway predicts
+\begin{equation}
+  q^{-}_{i,t}=a_i(1-q_{i,t-1})+(1-b_i)q_{i,t-1}.
+  \label{eq:predict}
+\end{equation}
+On a delivery it updates with Gaussian class-conditionals $f_0,f_1$ and sets $\Delta_{i,t}=0$; otherwise $\Delta_{i,t}=\Delta_{i,t-1}+1$.
+Losses are
+\begin{equation}
+  L^{u}_{i,t}=w_i\big[(1-q_{i,t})\ell(u,0)+q_{i,t}\ell(u,1)\big],
+  \label{eq:loss}
+\end{equation}
+with $\ell(\mathrm{Act},\cdot)=(1.0,0.2)$ and $\ell(\mathrm{Wait},\cdot)=(0,2.5)$.
+Query has no $\ell$ row and costs $C_q=0.05$ per protocol.
+The EVI of one reading is
+\begin{equation}
+  \mathrm{EVI}_{i,t}=p^{\mathrm{rep}}_i\Big(\min_u L^{u}_{i,t}-0.2\,w_i\,q_{i,t}\Big),
+  \label{eq:evi}
+\end{equation}
+with $p^{\mathrm{rep}}_i=1-\hat p_i^{r+1}$ and $r=2$.
+A zone escalates as silent only after $n_f=2$ failed protocols.
+
+% ============================================================
+\section{Method}
+\label{sec:method}
+
+\subsection{Inspection Gain}
+\begin{equation}
+  G_{i,t}=\big(L^{\mathrm{W}}_{i,t}+E_{i,t}\big)-\big(L^{\mathrm{A}}_{i,t}+R_i\big)+S_{i,t}.
+  \label{eq:gain}
+\end{equation}
+Here $E_{i,t}=w_i\,\ell(\mathrm{Wait},1)\,\frac{1}{H}\sum_{h=1}^{H}\hat q_{i,t+h}$ is expected exposure over horizon $H=5$;
+$R_i=\tfrac12 a_i w_i\,\ell(\mathrm{Wait},1)$ accounts for re-opening after an inspection;
+$S_{i,t}$ is the silence term ($w_i n_{i,t}$ after $n_{i,t}\ge n_f$ failed protocols, or a weaker stale term when $\Delta_{i,t}\ge\Delta^{\max}_i$ after a last reading with $q\ge0.4$).
+Fairness adds $G^{F}_{i,t}=G_{i,t}+\eta\min(d_{i,t},d_{\max})$ with $\eta=0.15$, $d_{\max}=5$.
+
+\subsection{Decision Rule}
+\begin{algorithm}[!t]
+\caption{Query-before-dispatch step (with learning and correlated silence)}
+\label{alg:qbd}
+\begin{algorithmic}[1]
+\Require beliefs $q_{i,t}$, ages $\Delta_{i,t}$, fail counts $n_{i,t}$, inspector state
+\State $S\gets|\{i:\Delta_{i,t}\ge1\}|$
+\If{$S\ge M$} \Comment{$M=2$ pre-registered}
+  \State set $n_{i,t}\gets0$ for silent $i$; log \texttt{gateway\_or\_link\_fault}; \Return Wait for those zones
+\EndIf
+\For{each zone $i$ with a delivery}
+  \State update $q_{i,t}$; learn $\hat p_i$, $(a_i,b_i)$, and normal baseline if $q<p_{\mathrm{freeze}}$
+\EndFor
+\For{each zone $i$}
+  \State compute $G_{i,t}$~\eqref{eq:gain}, $G^{F}_{i,t}$, $\mathrm{EVI}_{i,t}$~\eqref{eq:evi}
+  \State $\mathit{queryable}_i\gets\Delta_{i,t}\!\ge\!1\wedge\neg\mathit{queried}_i\wedge n_{i,t}\!<\!n_f\wedge\mathrm{EVI}_{i,t}\!>\!C_q$
+\EndFor
+\If{inspector free}
+  \For{$i$ in $\{i:G_{i,t}>0\}$ sorted by $G^{F}_{i,t}$ descending}
+    \If{$\mathit{queryable}_i$} \State $u_{i,t}\gets\mathrm{Query}$
+    \Else \State $u_{i,t}\gets\mathrm{Act}$; busy $K$ steps; \textbf{break}
+    \EndIf
+  \EndFor
+\EndIf
+\For{each undecided $i$}
+  \State $u_{i,t}\gets\mathrm{Query}$ if $\mathit{queryable}_i$, else $\mathrm{Wait}$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Online Learning}
+\label{sec:learning}
+Live $\hat p_i$ moves only on sequence gaps in arriving packets (and known ingress drops).
+Ambiguous missing reports and completed failed query protocols do not update $\hat p_i$.
+Soft Dirichlet counts update $(a_i,b_i)$ from consecutive posteriors.
+While $q_{i,t}<q_{\mathrm{freeze}}=0.25$, each zone EMA-updates its normal $(\mu_{T,i},\sigma^2_{T,i})$ with $\alpha=0.02$, $|\Delta\mu|\le0.5\,^\circ$C, and $\sigma_{T,\min}=1.5\,^\circ$C; learning freezes when $q\ge q_{\mathrm{freeze}}$ so heat cannot teach heat as normal.
+
+\subsection{Correlated Silence}
+\label{sec:corr}
+At each step let $S$ be the number of zones with no valid report in the decision window.
+If $S\ge M=2$, the gateway does not grow failed-query streaks and does not Act with reason \texttt{failed\_query}/\texttt{silent} from that shared miss; it logs \texttt{gateway\_or\_link\_fault} and Waits.
+If $S=1$, the existing ladder remains (live power-off case).
+Baselines do not receive this rule.
+
+\subsection{Baselines and Metrics}
+We compare threshold, threshold+watchdog ($T_{\mathrm{wd}}=2$), periodic polling ($m$ matched), and ranking rules under the same busy inspector $K=3$ and seeds.
+Metrics: miss / delay / false dispatches / Acts/h / Queries/h; Wilson and bootstrap intervals on held-out events.
+
+% ============================================================
+\section{Experimental Setup}
+\label{sec:setup}
+
+Three DHT11+ESP32 nodes and a Raspberry~Pi gateway with append-only logs.
+Development sessions (\texttt{DHT\_quiet}, \texttt{DHT\_heat}, \texttt{DHT\_drop03}) fixed the harness and exposed ambient-drift false Acts.
+Held-out sessions follow a pre-registered protocol on tag \texttt{heldout-v1}: one packet per minute, scripted dry heat, single-zone unplug, Wi-Fi AP-off outage with the server still running, and online baseline learning.
+\input{tabs/tab_sessions}
+
+% ============================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{Live Power-Off Ladder}
+Fig.~\ref{fig:poweroff} shows zone~1 unplugged during heat: Query, timeout, then Act with reason \texttt{failed\_query}.
+\alema{Held-out unplug delays: \TBD.}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig_poweroff_ladder.pdf}
+\caption{Live power-off ladder (\texttt{DHT\_heat}).}
+\label{fig:poweroff}
+\end{figure}
+
+\subsection{Quiet False Dispatches and Learning}
+Development quiet replay under the frozen normal class still shows BAJIS false Acts at warm room temperatures.
+\alema{Held-out FD with online baseline: \TBD.}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig_fd_bars.pdf}
+\caption{Quiet false dispatches (development night; held-out \TBD).}
+\label{fig:fd}
+\end{figure}
+
+\subsection{Network Outage}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig_outage.pdf}
+\caption{Acts during AP-off windows; BAJIS logs gateway fault (placeholder until held-out).}
+\label{fig:outage}
+\end{figure}
+\alema{Held-out outage Acts: \TBD.}
+
+\subsection{Held-Out Detection}
+\input{tabs/tab_heldout}
+
+\subsection{Learning and Latency}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig_learning.pdf}
+\caption{Online $\hat p$ vs measured gap loss; inset latency vs $N$.}
+\label{fig:learn}
+\end{figure}
+
+% ============================================================
+\section{Threats to Validity}
+\label{sec:threats}
+Heat replay updates belief on temperature only; the live gateway also uses humidity unless saturation fires.
+A normal class fitted on one night does not track ambient drift; online baseline learning is the pre-registered fix, evaluated on held-out nights.
+Detection tables use a small labelled event count on the development heat session; held-out CIs are reported separately.
+Replay and live clocks differ ($60$\,s grid vs wall-clock poll).
+
+\section{Conclusion}
+A Pi gateway that tracks belief age, queries before dispatch, learns each zone's link and normal baseline, and separates a dead node from a dead network is a practical Wait/Query/Act design for lossy multi-zone storage monitoring.
+\alema{Final held-out claim to match the measured numbers: \TBD.}
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

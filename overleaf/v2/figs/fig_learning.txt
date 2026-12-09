@@ -1,0 +1,5 @@
+stem: fig_learning
+commit: 0593837
+inputs:
+  - C:\Users\Alema\OneDrive\Desktop\Design Project\isie2027\figures\drop03_live_vs_replay.csv
+  - C:\Users\Alema\OneDrive\Desktop\Design Project\isie2027\figures\latency_vs_n.csv

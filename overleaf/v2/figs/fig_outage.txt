@@ -1,0 +1,4 @@
+stem: fig_outage
+commit: 0593837
+inputs:
+  - C:\Users\Alema\OneDrive\Desktop\Design Project\isie2027\data\DHT_heldout1\events.csv

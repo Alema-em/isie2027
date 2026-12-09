@@ -1,0 +1,8 @@
+stem: fig_poweroff_ladder
+commit: 0593837
+inputs:
+  - C:\Users\Alema\OneDrive\Desktop\Design Project\isie2027\overleaf\poweroff\reading.csv
+  - C:\Users\Alema\OneDrive\Desktop\Design Project\isie2027\overleaf\poweroff\belief.csv
+  - C:\Users\Alema\OneDrive\Desktop\Design Project\isie2027\overleaf\poweroff\q_sent.csv
+  - C:\Users\Alema\OneDrive\Desktop\Design Project\isie2027\overleaf\poweroff\q_timeout.csv
+  - C:\Users\Alema\OneDrive\Desktop\Design Project\isie2027\overleaf\poweroff\act_ours.csv

@@ -1,0 +1,85 @@
+% ---------------------------------------------------------------
+% Fig. 1 — Query-before-dispatch system FINAL (full width, IEEEtran figure*) — compiles with zero errors
+% Preamble:
+%   \usepackage{amssymb}
+%   \usepackage{tikz}
+%   \usetikzlibrary{arrows.meta,calc,fit,backgrounds,shapes.geometric}
+% ---------------------------------------------------------------
+\begin{figure*}[!t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\small, >=Latex,
+  zone/.style={draw=cyan!55!black, fill=cyan!7, rounded corners=2pt,
+               minimum width=2.8cm, minimum height=1.25cm, align=center, inner sep=2pt},
+  stage/.style={draw=teal!65!black, fill=white, rounded corners=2pt,
+               minimum width=3.1cm, minimum height=1.55cm, align=center, inner sep=3pt},
+  dec/.style={draw=orange!85!black, fill=orange!12, rounded corners=2pt,
+               minimum width=3.3cm, minimum height=1.55cm, align=center, inner sep=3pt},
+  qp/.style={draw=orange!75!black, fill=orange!5, rounded corners=2pt, dashed,
+               minimum width=3.3cm, align=center, inner sep=3pt},
+  insp/.style={draw=green!45!black, fill=green!9, rounded corners=2pt,
+               minimum width=2.7cm, minimum height=1.55cm, align=center, inner sep=3pt},
+  db/.style={cylinder, shape border rotate=90, aspect=0.22, draw=gray!65!black,
+               fill=gray!8, minimum width=1.5cm, minimum height=0.95cm, align=center, inner sep=1pt},
+  up/.style={-Latex, semithick, draw=black!70},
+  qarr/.style={-Latex, semithick, dashed, draw=orange!80!black},
+  farr/.style={-Latex, semithick, dashed, draw=green!45!black},
+  lbl/.style={font=\sffamily\footnotesize, inner sep=1.5pt}
+]
+
+% ---------------- zones ----------------
+\node[zone] (z1) at (-1.0, 1.35) {\textbf{Zone 1}\\ESP32 + DHT11\\sample, report, answer};
+\node[zone] (z2) at (-1.0, 0.10) {\textbf{Zone 2}\\ESP32 + DHT11\\sample, report, answer};
+\node       (zd) at (-1.0,-0.85) {$\vdots$};
+\node[zone] (zN) at (-1.0,-1.75) {\textbf{Zone $N$}\\ESP32 + DHT11\\sample, report, answer};
+\node[lbl, font=\sffamily\footnotesize\bfseries, text=cyan!35!black, rotate=90] at (-2.65,-0.2) {Storage zones $i=1,\dots,N$};
+
+% ---------------- Raspberry Pi ----------------
+\node[stage] (ing) at (5.6, 0.10)
+  {\textbf{Ingest}\\[1pt]window mean;\\seq gap / failed read\\$\Rightarrow$ miss};
+\node[stage] (bel) at (9.35, 0.10)
+  {\textbf{Belief bank}\\[1pt]per zone $i$:\\$q_{i,t}$ (excursion prob.)\\$\Delta_{i,t}$ (belief age)};
+\node[dec] (sch) at (13.25, 0.10)
+  {\textbf{BAJIS decision}\\[1pt]per zone:\\Wait / Query / Act\\at most one Act ($B_t{=}1$)};
+\node[qp] (qpr) at (13.25,-2.05)
+  {\textbf{Query protocol}: timeout 10\,s,\\$r{=}2$ retries; silent after all\\$\Rightarrow$ fault evidence};
+\node[db] (log) at (5.6,-2.05) {logs};
+
+\draw[up] (ing) -- (bel);
+\draw[up] (bel) -- node[lbl, above] {$q,\Delta$} (sch);
+\draw[up, gray!60] (ing) -- (log);
+\draw[qarr] (sch) -- (qpr);
+
+\begin{scope}[on background layer]
+  \node[draw=teal!60!black, fill=teal!4, rounded corners=4pt, inner sep=3.5mm,
+        fit=(ing)(bel)(sch)(qpr)(log)] (pi) {};
+\end{scope}
+\node[lbl, font=\sffamily\footnotesize\bfseries, text=teal!40!black, anchor=south west]
+  at (pi.north west) {Raspberry Pi edge gateway: belief, age, Wait/Query/Act, query timers, sensor health};
+
+% ---------------- uplink ----------------
+\coordinate (bus) at (1.0, 0.10);
+\foreach \n in {z1,z2,zN}{\draw[semithick, black!70] (\n.east) -- (\n.east -| bus);}
+\draw[semithick, black!70] (bus |- z1.east) -- (bus |- zN.east);
+\draw[up] (bus) -- node[lbl, above, align=center] {telemetry\\$T,\mathrm{RH}$, seq} (ing.west);
+\node[lbl, text=black!60, align=center] at (2.25,-0.45) {lossy Wi-Fi\\sequence gaps};
+
+% ---------------- query downlink ----------------
+\draw[qarr] (qpr.south) -- ++(0,-0.55) -| node[lbl, pos=0.25, below, text=orange!60!black]
+  {\textbf{Query}: ask zone $i$ for one fresh sample} (-1.0,-2.25) -- (zN.south);
+
+% ---------------- inspector ----------------
+\node[insp] (ins) at (18.45, 0.10) {\textbf{Inspector}\\[1pt]one zone at a time\\busy $K$ steps};
+\draw[up, green!40!black] (sch) -- node[lbl, above] {\textbf{Act} $i^\star$} (ins);
+\node[lbl, text=black!60, anchor=north] at ($(sch.east)!0.5!(ins.west)+(0,-0.15)$) {Wait: no action};
+
+% inspection feedback
+\draw[farr] (ins.north) -- ++(0,1.95) -| node[lbl, pos=0.25, above, text=green!35!black]
+  {inspection of zone $i^\star$ reveals its state, clears the excursion and resets $q_{i^\star}$} (z1.north);
+
+\end{tikzpicture}%
+}
+\caption{Query-before-dispatch inspection scheduling. Each node only samples, reports, and answers a query. The Raspberry~Pi keeps an excursion belief $q_{i,t}$ and belief age $\Delta_{i,t}$ per zone, runs the query timers and the sensor-health check, and at every decision step chooses Wait, Query or Act. Lost packets appear as sequence gaps. A zone is treated as silent only after the full retry budget fails. At most one zone receives Act per step ($B_t=1$), and the inspector then stays busy for $K$ steps; the inspection reveals the zone's state and resets its belief.}
+\label{fig:system_query}
+\end{figure*}
