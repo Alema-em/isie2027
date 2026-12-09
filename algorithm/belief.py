@@ -195,15 +195,21 @@ class ZoneBelief:
     ) -> None:
         """Delivered packet: predict one step, then Bayes update; age -> 0.
 
-        use_rh=False drops the humidity channel (sensor pegged at its ceiling).
+        heldout-v2 (PROTOCOL): excursion/normal likelihood is **T-only** on every
+        path. The ``use_rh`` argument is kept for call-site compatibility and for
+        the saturation health rule in the gateway; it does **not** enter the
+        Gaussian likelihood. RH baseline EMA is also off (RH is not part of the
+        online normal model under v2).
+
         count_link: if True, count a successful link trial (replay / synthetic).
         Live gateway should pass count_link=False and use note_seq_gap instead.
         """
         assert self.normal is not None and self.excursion is not None
+        del use_rh  # likelihood is T-only (heldout-v2); health rule lives in server
         q_prev = self.q
         q_prior = self._predict_q_only(self.q, 1)
-        ll0 = self.normal.loglik(t, h, use_rh=use_rh)
-        ll1 = self.excursion.loglik(t, h, use_rh=use_rh)
+        ll0 = self.normal.loglik(t, h, use_rh=False)
+        ll1 = self.excursion.loglik(t, h, use_rh=False)
         log_prior0 = math.log(max(1e-12, 1.0 - q_prior))
         log_prior1 = math.log(max(1e-12, q_prior))
         m = max(ll0 + log_prior0, ll1 + log_prior1)
@@ -219,7 +225,7 @@ class ZoneBelief:
             self._count_transition(q_prev, self.q)
         # Learn baseline from the pre-update belief (still "looked normal"), then freeze
         # once the new posterior says excursion. Heat must not teach heat as normal.
-        self._maybe_learn_baseline(t, h, q_before=q_prev, learn_rh=use_rh)
+        self._maybe_learn_baseline(t, h, q_before=q_prev, learn_rh=False)
 
     def _maybe_learn_baseline(
         self, t: float, h: float, *, q_before: float, learn_rh: bool = True
@@ -229,6 +235,11 @@ class ZoneBelief:
             return
         assert self.normal is not None
         if q_before >= self.baseline_q_freeze:
+            return
+        # heldout-v2: also freeze when T is far from the current normal (heat onset
+        # before q has risen enough to hit q_freeze).
+        sigma_t = math.sqrt(max(1e-12, self.normal.var_t))
+        if abs(t - self.normal.mu_t) > 3.0 * sigma_t:
             return
         a = float(self.baseline_alpha)
         # Temperature mean with per-update step cap

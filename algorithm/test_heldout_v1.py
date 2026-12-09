@@ -38,11 +38,12 @@ def test_baseline_step_cap() -> None:
     bel = ZoneBelief(zone_id=1, q=0.01, learn_online=False, learn_baseline=True)
     assert bel.normal is not None
     bel.normal.mu_t = 20.0
-    bel._maybe_learn_baseline(40.0, 50.0, q_before=0.01, learn_rh=False)
-    # alpha*20 = 0.4 < 0.5, so moves by 0.4; jump of 100°C would cap at 0.5
+    bel.normal.var_t = BASELINE_SIGMA_T_MIN**2
+    # T must stay inside the v2 residual freeze band (|T-mu| <= 3*sigma)
+    # so this test still checks the Δμ cap alone.
     bel.normal.mu_t = 20.0
     bel.baseline_alpha = 1.0  # would jump fully without cap
-    bel._maybe_learn_baseline(40.0, 50.0, q_before=0.01, learn_rh=False)
+    bel._maybe_learn_baseline(24.0, 50.0, q_before=0.01, learn_rh=False)
     assert abs(bel.normal.mu_t - 20.5) < 1e-9  # capped at +0.5
 
 

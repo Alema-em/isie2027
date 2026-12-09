@@ -1,0 +1,9 @@
+label,note,zone,Tmax,RHmin,max_q_v2,n_act_v2,act_reasons,would_detect
+DEVELOPMENT_diagnostic_v2,heat_for_overlap,1,31.5,26.6,1.0,1,high_risk,1
+DEVELOPMENT_diagnostic_v2,heat_7,1,41.8,6.6,1.0,2,high_risk,1
+DEVELOPMENT_diagnostic_v2,heat_5,3,42.0,8.4,1.0,2,high_risk,1
+DEVELOPMENT_diagnostic_v2,heat_1,3,42.0,6.4,1.0,2,high_risk,1
+DEVELOPMENT_diagnostic_v2,heat_2,1,41.2,4.4,1.0,1,high_risk,1
+DEVELOPMENT_diagnostic_v2,heat_3,1,39.6,4.3,1.0,2,high_risk,1
+DEVELOPMENT_diagnostic_v2,heat_6,3,43.7,3.4,1.0,1,high_risk,1
+DEVELOPMENT_diagnostic_v2,heat_4,1,37.6,10.1,1.0,2,high_risk,1
