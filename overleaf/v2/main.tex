@@ -42,7 +42,7 @@ ESP32 nodes send DHT11 readings to a Raspberry~Pi over Wi-Fi, but packets drop a
 The Pi keeps a per-zone excursion belief and its age, and each minute chooses Wait, Query, or Act.
 Query asks for one fresh reading when that reading could change Wait versus Act; Act sends the inspector.
 Online, the gateway learns per-zone link loss, drift rates, and a normal temperature baseline, and it treats simultaneous multi-zone silence as a shared outage rather than a dead node.
-\alema{Held-out detection and false-dispatch numbers: \TBD.}
+\alema{Held-out: unplug delays and AP-off Acts filled from \texttt{DHT\_heldout1\_pi}; heat Miss still \TBD{} pending v2 nights.}
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -202,7 +202,7 @@ Metrics: miss / delay / false dispatches / Acts/h / Queries/h; Wilson and bootst
 
 Three DHT11+ESP32 nodes and a Raspberry~Pi gateway with append-only logs.
 Development sessions (\texttt{DHT\_quiet}, \texttt{DHT\_heat}, \texttt{DHT\_drop03}) fixed the harness and exposed ambient-drift false Acts.
-Held-out sessions follow a pre-registered protocol on tag \texttt{heldout-v1}: one packet per minute, scripted dry heat, single-zone unplug, Wi-Fi AP-off outage with the server still running, and online baseline learning.
+Held-out session \texttt{DHT\_heldout1\_pi} ran on tag \texttt{heldout-v1}; tag \texttt{heldout-v2} freezes a pre-registered T-only likelihood fix for dry-heat detection (new live sessions only).
 \input{tabs/tab_sessions}
 
 % ============================================================
@@ -211,7 +211,7 @@ Held-out sessions follow a pre-registered protocol on tag \texttt{heldout-v1}: o
 
 \subsection{Live Power-Off Ladder}
 Fig.~\ref{fig:poweroff} shows zone~1 unplugged during heat: Query, timeout, then Act with reason \texttt{failed\_query}.
-\alema{Held-out unplug delays: \TBD.}
+On \texttt{DHT\_heldout1\_pi} (\texttt{heldout-v1}), the heat+unplug on zone~1 reached \texttt{failed\_query} Act in $146$\,s, and the no-heat unplug on zone~2 in $247$\,s (both from append-only \texttt{events.csv}/\texttt{decisions.csv}).
 
 \begin{figure}[!t]
 \centering
@@ -222,11 +222,11 @@ Fig.~\ref{fig:poweroff} shows zone~1 unplugged during heat: Query, timeout, then
 
 \subsection{Quiet False Dispatches and Learning}
 Development quiet replay under the frozen normal class still shows BAJIS false Acts at warm room temperatures.
-\alema{Held-out FD with online baseline: \TBD.}
+The \texttt{DHT\_heldout1\_pi} pull's post-script quiet tail is only $\sim$4\,min and includes one late zone~2 \texttt{failed\_query} after replug; overnight quiet hours are still required before quoting held-out FD/h.
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\columnwidth]{figs/fig_fd_bars.pdf}
-\caption{Quiet false dispatches (development night; held-out \TBD).}
+\caption{Quiet false dispatches (development night; held-out overnight pending).}
 \label{fig:fd}
 \end{figure}
 
@@ -234,12 +234,14 @@ Development quiet replay under the frozen normal class still shows BAJIS false A
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\columnwidth]{figs/fig_outage.pdf}
-\caption{Acts during AP-off windows; BAJIS logs gateway fault (placeholder until held-out).}
+\caption{Acts during AP-off windows (held-out panel pending overnight figure regen).}
 \label{fig:outage}
 \end{figure}
-\alema{Held-out outage Acts: \TBD.}
+On \texttt{DHT\_heldout1\_pi}, the AP-off window ($21$:$38$--$21$:$47$\,Z) produced \textbf{0} Acts and \textbf{2} Queries among 9 decisions---no dispatch storm, but not yet a zero-Query outage claim.
 
 \subsection{Held-Out Detection}
+Under \texttt{heldout-v1}, seven pure dry-heat windows reached $T_{\max}\!\ge\!37\,^\circ$C with $\mathrm{RH}_{\min}$ about $3$--$10\,\%$, yet live $\max q=0$ and no belief Acts: the RH-coupled likelihood and $q$-only baseline freeze let the normal mean chase heat.
+Tag \texttt{heldout-v2} pre-registers T-only likelihood plus residual baseline freeze; a DEVELOPMENT replay of the same RX raises $q$ on those heats, but heat Miss/Delay in Table~\ref{tab:heldout} stay \TBD{} until scored \texttt{DHT\_lab1}/\texttt{DHT\_night2}/\texttt{DHT\_night3} live runs.
 \input{tabs/tab_heldout}
 
 \subsection{Learning and Latency}
@@ -253,14 +255,15 @@ Development quiet replay under the frozen normal class still shows BAJIS false A
 % ============================================================
 \section{Threats to Validity}
 \label{sec:threats}
-Heat replay updates belief on temperature only; the live gateway also uses humidity unless saturation fires.
-A normal class fitted on one night does not track ambient drift; online baseline learning is the pre-registered fix, evaluated on held-out nights.
-Detection tables use a small labelled event count on the development heat session; held-out CIs are reported separately.
+\texttt{heldout-v1} live likelihood still scored RH; dry heat collapsed RH and missed belief Acts even when $T$ was high---that is why \texttt{heldout-v2} freezes T-only likelihood before further nights.
+A normal class fitted on one night does not track ambient drift; online baseline learning is the pre-registered fix, with residual freeze added in v2.
+Detection CIs need more labelled held-out heats after v2.
 Replay and live clocks differ ($60$\,s grid vs wall-clock poll).
+\texttt{rx\_log} on the first held-out pull contained NUL bytes (stripped before scoring; count reported in the session notes).
 
 \section{Conclusion}
 A Pi gateway that tracks belief age, queries before dispatch, learns each zone's link and normal baseline, and separates a dead node from a dead network is a practical Wait/Query/Act design for lossy multi-zone storage monitoring.
-\alema{Final held-out claim to match the measured numbers: \TBD.}
+On \texttt{heldout-v1}, unplug escalation and AP-off (0 Acts) are supported by live logs; dry-heat belief detection requires the pre-registered \texttt{heldout-v2} sessions before that claim is filled in.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
