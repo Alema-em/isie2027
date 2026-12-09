@@ -61,7 +61,7 @@ Target **6–8 dry-heat windows** across zones, times drawn with `random.Random(
 | 6–8 | Dry heat | Heat one zone until T≥30 °C; hold 3–5 min; off; cool ≥2 min before next |
 | 2–3 | Overlap | Two zones ≥30 °C together ≥2 min |
 | 1 | Node unplug | Unplug one zone ≥5 min **while others still report**; heat optional |
-| 1 | Gateway stop | Stop `server.py` ~5 min while nodes still up; restart same session name only if append-only safe — prefer **new** session after restart with note in DATA.md |
+| 1 | Gateway stop | Turn the Wi-Fi AP off ~5 min with `server.py` still running and nodes still up (a stopped process writes no decisions, so AP-off is the measurable shared outage). Log the window in `events.csv`. |
 | 1 | Heat + unplug | Heat on, then unplug that zone ≥5 min with heat still on (repeat of DHT_heat claim) |
 
 Event order: shuffle the list with `night_seed`, commit/write `labels_plan.csv`, then execute in that order only.
