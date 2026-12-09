@@ -95,3 +95,20 @@ Evaluation is growing through Fri: held-out nights + optional Intel scaling para
    - Code: `belief.py` (`learn_baseline`), `bajis.schedule(correlated_silence=…)`, live `server._expire` skip on `S≥2`, firmware POST once/min.  
    - Paper replay keeps `learn_baseline=False` and `correlated_silence=False`.  
 4. Flash DHT11 nodes with 1 pkt/min firmware, then held-out nights on frozen tag only.
+
+## heldout-v2 belief fix (pre-registered 10 Dec **before** code; Alema-approved)
+
+**Measured failure on `DHT_heldout1_pi` (tag `heldout-v1`):** seven pure dry-heat windows reached Tmax≥37 °C with RHmin in ~3–10 %, yet live `max q = 0` and **0** belief Acts. Unplug→`failed_query` still worked. Reconstructing the online baseline showed `μ_T` rising during heats.
+
+**Cause (mechanism, not a new fit):** the excursion likelihood still scores RH. Dry heat collapses RH while the fitted / default excursion RH mean stays high-ambient; the update does not raise q. Baseline freeze keys only on `q ≥ q_freeze`, so with q≈0 the EMA is allowed to chase the hot T into the normal model.
+
+**Locked v2 rule (no other knob changes):**
+
+| Change | Spec |
+|--------|------|
+| (a) Likelihood | Excursion vs normal Bayes update uses **T only** on every policy path (`use_rh=False` for the Gaussian likelihood). RH is used **only** by the existing saturation health rule (pegged RH drops the RH channel / health path — unchanged). |
+| (b) Baseline freeze | Skip EMA update if `q ≥ q_freeze` **OR** `|T − μ_T| > 3 σ_T` (σ from current normal `var_t`). Existing α, σ_min, Δμ cap, `q_freeze=0.25` unchanged. |
+
+**Acceptance (run before tagging `heldout-v2`):** dry heat 40 °C @ 10 % RH → Act within 2 steps; power-off still `failed_query` near step 9; all-zone silence → 0 Acts; slow +3 °C ramp → 0 `high_risk` Acts.
+
+**Eval hygiene:** `DHT_heldout1_pi` scored under v1 stays the live v1 result. A v2 **replay** of that night is labelled **DEVELOPMENT / diagnostic only**. New live sessions on v2 only: `DHT_lab1`, `DHT_night2`, `DHT_night3`.
