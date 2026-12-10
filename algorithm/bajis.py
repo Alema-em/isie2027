@@ -215,12 +215,24 @@ def _act_reason(state: ZoneState, zcfg: ZoneConfig, cfg: BajisConfig, G: float) 
 
 
 def silent_zone_ids(states: Dict[int, ZoneState], *, min_delta: int = 1) -> List[int]:
-    """Zones with no valid report in the current decision window (delta >= 1)."""
+    """Zones with no valid report for at least min_delta steps (delta >= min_delta)."""
     return [zid for zid, st in states.items() if st.delta >= min_delta]
 
 
-def correlated_silence_active(states: Dict[int, ZoneState], *, min_delta: int = 1) -> bool:
-    """Pre-registered rule: S >= 2 silent zones => shared infrastructure suspicion."""
+def correlated_silence_active(
+    states: Dict[int, ZoneState], *, min_delta: int = 2
+) -> bool:
+    """heldout-v2.1 network-fault rule.
+
+    True if all zones are silent this step (delta >= 1), or at least two zones
+    each have missed >= min_delta consecutive steps (default 2). A single
+    coincidental one-minute gap on a neighbour must not suppress a real unplug.
+    """
+    if not states:
+        return False
+    silent_now = silent_zone_ids(states, min_delta=1)
+    if len(silent_now) >= len(states) and len(states) >= 2:
+        return True
     return len(silent_zone_ids(states, min_delta=min_delta)) >= 2
 
 

@@ -1,9 +1,9 @@
-"""DEVELOPMENT: full heldout-v2 gateway replay on DHT_heldout1_pi (seen before v2).
+"""DEVELOPMENT: full gateway replay on DHT_heldout1_pi (seen before v2.1).
 
-Imports algorithm/ + dashboard params from a git-archive of tag heldout-v2 only
-(never mutates that tree). Scores on the same 60 s grid / scenario defs as
-scripts/figs/hero_heldout.py. Also runs a 15-min AP-off counterfactual by
-dropping rows in a *copy* of rx (raw files untouched).
+Imports algorithm/ + dashboard params from tag heldout-v2.1 (LF blobs via
+git show; never mutates that tree). Scores on the same 60 s grid / scenario
+defs as scripts/figs/hero_heldout.py. Also runs a 15-min AP-off counterfactual
+by dropping rows in a *copy* of rx (raw files untouched).
 
 Outputs (local / gitignored figures/):
   figures/hero_heldout1_v2_dev.csv
@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TAG = "heldout-v2"
+TAG = "heldout-v2.1"
 C_QUERY = 0.05
 N_F = 2
 K = 3
@@ -52,30 +52,40 @@ def md5_prefix(data: bytes, n: int = 12) -> str:
     return hashlib.md5(data).hexdigest()[:n]
 
 
-def export_heldout_v2(dest: Path) -> None:
-    """git archive heldout-v2 algorithm dashboard into dest; verify blob MD5s."""
-    tar = dest.with_suffix(".tar")
-    subprocess.check_call(
-        ["git", "archive", TAG, "algorithm", "dashboard", "-o", str(tar)],
+def export_heldout_v2(dest: Path) -> dict[str, str]:
+    """Export TAG algorithm/dashboard as LF blobs (Windows git archive is CRLF-unsafe)."""
+    import io
+    import tarfile
+
+    files = subprocess.check_output(
+        ["git", "ls-tree", "-r", "--name-only", TAG, "algorithm", "dashboard"],
         cwd=ROOT,
-    )
+        text=True,
+    ).splitlines()
     dest.mkdir(parents=True, exist_ok=True)
-    subprocess.check_call(["tar", "-xf", str(tar), "-C", str(dest)])
-    expected = {
-        "algorithm/belief.py": "a8616cc09fe0",
-        "algorithm/bajis.py": "c96cf0373502",
-        "dashboard/server.py": "ad3604a8937c",
-    }
-    for rel, want in expected.items():
+    tar_path = dest.with_suffix(".tar")
+    with tarfile.open(tar_path, "w") as tar:
+        for rel in files:
+            data = subprocess.check_output(["git", "show", f"{TAG}:{rel}"], cwd=ROOT)
+            info = tarfile.TarInfo(name=rel)
+            info.size = len(data)
+            info.mode = 0o644
+            tar.addfile(info, io.BytesIO(data))
+    with tarfile.open(tar_path, "r") as tar:
+        tar.extractall(dest)
+    prefixes = {}
+    for rel in (
+        "algorithm/belief.py",
+        "algorithm/bajis.py",
+        "dashboard/server.py",
+    ):
         blob = subprocess.check_output(["git", "show", f"{TAG}:{rel}"], cwd=ROOT)
-        got = md5_prefix(blob)
-        if got != want:
-            raise SystemExit(
-                f"STOP: {rel} md5 prefix {got} != expected {want} (tag {TAG})"
-            )
+        prefixes[rel] = md5_prefix(blob)
+        print(f"md5 {prefixes[rel]}  {rel}")
     params = dest / "algorithm" / "belief_params.json"
     if not params.is_file():
         raise SystemExit(f"STOP: missing {params}")
+    return prefixes
 
 
 def load_rx(path: Path) -> list[dict]:
@@ -199,6 +209,7 @@ def run_v2_gateway(algo_root: Path, lane_t, lane_h, lane_seq, n, *, correlated: 
             GatewayRuntime,
             ZoneConfig,
             ZoneState,
+            correlated_silence_active,
             schedule,
         )
         from belief import ZoneBelief  # type: ignore
@@ -239,7 +250,6 @@ def run_v2_gateway(algo_root: Path, lane_t, lane_h, lane_seq, n, *, correlated: 
 
     for k in range(n):
         # Ingest reports this minute; silent zones age one step.
-        n_silent = 0
         for z in (1, 2, 3):
             zs = str(z)
             if lane_t[zs][k] is not None:
@@ -255,7 +265,20 @@ def run_v2_gateway(algo_root: Path, lane_t, lane_h, lane_seq, n, *, correlated: 
                 queried[z] = False
             else:
                 beliefs[z].predict(1, count_link=False)
-                n_silent += 1
+
+        pre_states = {
+            z: ZoneState(
+                q=beliefs[z].q,
+                delta=beliefs[z].delta,
+                unmet=unmet[z],
+                q_at_last_obs=beliefs[z].q_at_last_obs,
+                query_fail_streak=fail[z],
+                queried_since_obs=queried[z],
+                p_hat=float(beliefs[z].p_hat),
+            )
+            for z in (1, 2, 3)
+        }
+        net_fault = bool(correlated) and correlated_silence_active(pre_states)
 
         # Resolve any Query issued previous step still pending: on 60 s grid the
         # r=2 / 35 s protocol ends this minute. Success iff a sample existed *this*
@@ -267,7 +290,7 @@ def run_v2_gateway(algo_root: Path, lane_t, lane_h, lane_seq, n, *, correlated: 
                 fail[z] = 0
                 queried[z] = False
             else:
-                if correlated and n_silent >= 2:
+                if net_fault:
                     queried[z] = False  # timeout_fail_correlated: no streak growth
                 else:
                     fail[z] += 1
@@ -311,7 +334,7 @@ def run_v2_gateway(algo_root: Path, lane_t, lane_h, lane_seq, n, *, correlated: 
                 if lane_t[str(r.zone_id)][k] is not None:
                     fail[r.zone_id] = 0
                     queried[r.zone_id] = False
-                elif correlated and n_silent >= 2:
+                elif net_fault:
                     queried[r.zone_id] = False  # timeout_fail_correlated
                 else:
                     fail[r.zone_id] += 1

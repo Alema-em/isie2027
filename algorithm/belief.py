@@ -163,15 +163,22 @@ class ZoneBelief:
         self.p_hat = max(0.01, self.link_losses / max(1.0, self.link_trials))
 
     def note_seq_gap(self, seq: int) -> None:
-        """Live p̂ from sequence gaps: missing seq numbers = loss; this packet = trial."""
+        """Live p̂ from sequence gaps: missing seq numbers = loss; this packet = trial.
+
+        heldout-v2.1: at most one lost trial per arrival. The held-out contract is
+        one report per decision step; multi-packet firmware or a 60 s downsampled
+        replay can jump seq by ≫1 without that many independent link losses, and
+        counting them all drives p̂→1 and starves Query EVI.
+        """
         if not self.learn_online:
             self._last_seq = seq
             return
         if self._last_seq is not None and seq >= self._last_seq + 1:
             step = seq - self._last_seq
-            # one trial for this arrival; (step-1) losses for skipped seqs
-            self.link_trials += float(step)
-            self.link_losses += float(max(0, step - 1))
+            losses = min(max(0, step - 1), 1)
+            # one trial for this arrival + capped losses for skipped seqs
+            self.link_trials += float(1 + losses)
+            self.link_losses += float(losses)
             self.p_hat = max(0.01, self.link_losses / max(1.0, self.link_trials))
         elif self._last_seq is None:
             self.link_trials += 1.0

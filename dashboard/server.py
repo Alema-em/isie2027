@@ -305,24 +305,40 @@ class Store:
                 }
             )
 
-    def _n_silent_now(self, now: float) -> int:
-        """Zones with no valid report in the current decision window."""
-        win = float(self.cfg.get("decision_s", 60)) + 2.0
-        n = 0
-        for i, dq in self.samples.items():
-            recent = [s for s in dq if now - s["t"] <= win]
-            ok = [s for s in recent if s["read_ok"] == 1 and s["T"] > -100]
-            if not ok:
-                n += 1
-        return n
+    def _silence_age_steps(self, zone: int, now: float) -> int:
+        """Whole decision steps since last valid report (0 if reported this window)."""
+        win = float(self.cfg.get("decision_s", 60))
+        dq = self.samples.get(zone)
+        if not dq:
+            return 10**9
+        ok_times = [
+            float(s["t"])
+            for s in dq
+            if s.get("read_ok") == 1 and float(s.get("T", -999)) > -100
+        ]
+        if not ok_times:
+            return 10**9
+        age_s = now - max(ok_times)
+        if age_s <= win + 2.0:
+            return 0
+        return int(age_s // win)
+
+    def _network_fault_now(self, now: float) -> bool:
+        """heldout-v2.1: all silent, or ≥2 zones each missing ≥2 decision steps."""
+        ages = [self._silence_age_steps(i, now) for i in self.samples]
+        if not ages:
+            return False
+        if all(a >= 1 for a in ages) and len(ages) >= 2:
+            return True
+        return sum(1 for a in ages if a >= 2) >= 2
 
     def _expire(self, zone: int, pend: dict, now: float | None = None) -> None:
         qid = int(pend["qid"])
         self.expired_qids.add(qid)
         self.queried[zone] = False
         t = time.time() if now is None else float(now)
-        # Correlated silence: do not grow failed-query streaks when ≥2 zones are quiet.
-        if self._n_silent_now(t) >= 2:
+        # heldout-v2.1 network-fault: do not grow fail streaks on shared outage.
+        if self._network_fault_now(t):
             self._log_query(
                 qid, zone, int(pend["attempts"]), float(pend["t_sent"]), "", "timeout_fail_correlated"
             )
