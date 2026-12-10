@@ -590,7 +590,7 @@ def main() -> None:
             },
             {
                 "label": cf_lab,
-                "policy": "v2 (correlated-silence / network-fault rule)",
+                "policy": "v2.1 (network-fault rule)",
                 "outage_window": "21:38-21:53Z",
                 "acts_during_outage": acts_in_window(
                     v2_cf, t0, AP_START, AP_END_CF15, half_open=True
