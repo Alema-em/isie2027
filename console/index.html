@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Operator console · Zone inspection</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0e141b; --card: #17202b; --line: #2a3848; --text: #e7eef6; --muted: #9aacbf;
+    --wait: #7d8da1; --query: #0072B2; --act: #D55E00; --ok: #3ddc97; --amber: #E69F00;
+    --outage: #56B4E9; --belief: #CC79A7; --heat: #E69F00; --reading: #0072B2;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  .banner {
+    display: none; padding: 14px 22px; font-size: 20px; font-weight: 650; letter-spacing: .01em;
+    background: #12364a; color: #d7f0ff; border-bottom: 2px solid var(--outage);
+  }
+  .banner.on { display: block; }
+  header {
+    display: flex; justify-content: space-between; align-items: stretch; gap: 16px;
+    padding: 14px 22px; border-bottom: 1px solid var(--line); flex-wrap: wrap;
+  }
+  h1 { margin: 0; font-size: 22px; font-weight: 650; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .inspector {
+    min-width: 320px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line);
+    background: #132033; font-size: 20px; font-weight: 650;
+  }
+  .inspector.free { background: #123528; border-color: #1f6b45; color: var(--ok); }
+  .inspector.busy { background: #3a2c0e; border-color: #8a6a1a; color: var(--amber); }
+  .queue { margin-top: 8px; font-size: 15px; font-weight: 500; color: var(--muted); }
+  .queue b { color: var(--text); }
+  .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 22px; border-bottom: 1px solid var(--line); }
+  .toolbar label { color: var(--muted); font-size: 14px; }
+  .toolbar input, .toolbar select, .toolbar button {
+    background: #0e141b; color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 12px; font-size: 15px;
+  }
+  .toolbar button { cursor: pointer; }
+  .toolbar button.primary { background: #1f6feb; border-color: #1f6feb; }
+  main { padding: 16px 22px 32px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .card {
+    background: var(--card); border: 2px solid var(--line); border-radius: 14px; padding: 16px 16px 14px;
+    min-height: 220px;
+  }
+  .card.wait { border-color: #445566; }
+  .card.query { border-color: var(--query); box-shadow: inset 0 0 0 1px rgba(0,114,178,.25); }
+  .card.act { border-color: var(--act); box-shadow: inset 0 0 0 1px rgba(213,94,0,.28); }
+  .card.fault { border-color: var(--outage); }
+  .zone-k { color: var(--muted); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+  .headline { font-size: 28px; font-weight: 700; margin: 8px 0 4px; line-height: 1.2; }
+  .reason { font-size: 18px; color: #d5deea; margin-bottom: 12px; }
+  .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  .metrics div { background: #101823; border-radius: 10px; padding: 8px 10px; }
+  .metrics span { display: block; color: var(--muted); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+  .metrics b { font-size: 20px; font-weight: 650; }
+  .charts { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 14px; }
+  .plot-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .plot { height: 280px; }
+  .log-card { margin-top: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .log-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-size: 13px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 650; text-transform: uppercase; }
+  .pill.wait { background: #243140; color: #c5d0dc; }
+  .pill.query { background: #123a55; color: #9fd0f0; }
+  .pill.act { background: #4a240c; color: #ffc39a; }
+  .pill.fault { background: #14384a; color: #bfe7ff; }
+  .mode-tag { font-size: 14px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .mode-tag.replay { color: var(--amber); border-color: #8a6a1a; }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div id="netBanner" class="banner">Network fault</div>
+<header>
+  <div>
+    <h1>Operator console</h1>
+    <div class="sub" id="meta">Display-only · reads gateway /api/state · does not write decisions</div>
+  </div>
+  <div id="inspector" class="inspector free">Inspector free</div>
+</header>
+<div class="toolbar">
+  <span class="mode-tag" id="modeTag">LIVE</span>
+  <label>Gateway URL <input id="gw" size="28" value="http://192.168.22.245:8080"/></label>
+  <button class="primary" id="btnLive">Live</button>
+  <button id="btnReplayHint">Replay mode</button>
+  <label>Replay seek UTC <input id="seekUtc" size="26" placeholder="2026-12-09T21:13:30Z"/></label>
+  <button id="btnSeek">Seek</button>
+  <label>Speed <select id="speed"><option>1</option><option>10</option><option selected>30</option><option>60</option></select>×</label>
+  <button id="btnPlay">Play/Pause</button>
+  <span class="sub" id="clock"></span>
+</div>
+<main>
+  <div class="grid" id="cards"></div>
+  <div class="charts">
+    <div class="plot-card">
+      <div class="zone-k">Temperature · limit 30 °C · Okabe–Ito colours</div>
+      <div class="plot"><canvas id="tchart"></canvas></div>
+    </div>
+  </div>
+  <div class="log-card">
+    <div class="log-head">
+      <div class="zone-k">Decision log · latest first</div>
+      <button id="btnExport">Export CSV</button>
+    </div>
+    <table>
+      <thead><tr><th>Time</th><th>Zone</th><th>Action</th><th>Reason</th><th>q</th><th>Δ</th><th>EVI</th><th>G</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+  </div>
+</main>
+<script>
+const ZONE_COLORS = { 1: "#0072B2", 2: "#E69F00", 3: "#009E73" };
+const PAPER = { reading: "#0072B2", belief: "#CC79A7", heat: "#E69F00", act: "#D55E00", query: "#000000", outage: "#56B4E9" };
+
+let mode = "live"; // live | replay
+let lastState = null;
+let chart = null;
+let pollTimer = null;
+
+function $(id) { return document.getElementById(id); }
+function num(v, d=1) {
+  const x = Number(v);
+  return Number.isFinite(x) ? x.toFixed(d) : "—";
+}
+function parseUtc(s) {
+  if (!s) return null;
+  const t = Date.parse(String(s).replace("Z", "+00:00"));
+  return Number.isFinite(t) ? t : null;
+}
+function fmtClock(s) {
+  const t = parseUtc(s);
+  if (t == null) return "—";
+  return new Date(t).toISOString().replace(".000", "");
+}
+
+function latestDecision(state, zoneId) {
+  const rows = state.decisions || [];
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (String(rows[i].zone_id) === String(zoneId)) return rows[i];
+  }
+  return null;
+}
+
+function silentZones(state) {
+  const decisionS = Number(state.cfg?.decision_s || 60);
+  const out = [];
+  for (const [id, z] of Object.entries(state.zones || {})) {
+    const age = Number(z.age_s);
+    const delta = Number(latestDecision(state, id)?.delta ?? z.delta ?? 0);
+    if ((Number.isFinite(age) && age >= decisionS) || delta >= 1) out.push(id);
+  }
+  return out;
+}
+
+function plainReason(dec, z, networkFault) {
+  if (networkFault) return "Network fault — no inspection sent";
+  const action = (dec?.action || "wait").toLowerCase();
+  const reason = (dec?.reason || "").toLowerCase();
+  const T = z?.last?.T;
+  const q = Number(dec?.q ?? z?.q ?? 0);
+  const delta = Number(dec?.delta ?? z?.delta ?? 0);
+  if (action === "act" && reason === "failed_query") {
+    return `Inspect — node not answering (${Math.max(2, delta)} queries failed)`;
+  }
+  if (action === "act" && (reason === "high_risk" || reason === "highrisk")) {
+    return `Inspect — ${num(T,1)} °C, excursion likely (q ${num(q,2)})`;
+  }
+  if (action === "act" && reason.includes("gateway")) {
+    return "Network fault — no inspection sent";
+  }
+  if (action === "query" && (reason === "stale" || delta >= 1)) {
+    return `Checking — no report for ${delta || 1} min, query sent`;
+  }
+  if (action === "query") {
+    return `Checking — query sent (Δ ${delta})`;
+  }
+  if (reason.includes("gateway")) return "Network fault — no inspection sent";
+  return `Wait — ${num(T,1)} °C, normal for this zone`;
+}
+
+function headline(dec, networkFaultForZone) {
+  if (networkFaultForZone) return "Network fault";
+  const a = (dec?.action || "wait").toLowerCase();
+  if (a === "act") return "Inspect";
+  if (a === "query") return "Checking";
+  return "Wait";
+}
+
+function inspectorStatus(state) {
+  const K = Number(state.cfg?.K || 3);
+  const step = Number(state.cfg?.decision_s || 60);
+  const now = parseUtc(state.utc) ?? Date.now();
+  const acts = (state.decisions || []).filter(d => String(d.action).toLowerCase() === "act");
+  let busy = null;
+  for (let i = acts.length - 1; i >= 0; i--) {
+    const t0 = parseUtc(acts[i].utc);
+    if (t0 == null) continue;
+    const end = t0 + K * step * 1000;
+    if (now < end) {
+      const leftMin = Math.max(1, Math.ceil((end - now) / 60000));
+      busy = { zone: acts[i].zone_id, leftMin, until: end };
+      break;
+    }
+  }
+  const queue = (state.decisions || [])
+    .slice()
+    .reverse()
+    .filter((d, idx, arr) => {
+      if (Number(d.G) <= 0) return false;
+      // latest per zone only
+      return arr.findIndex(x => String(x.zone_id) === String(d.zone_id) && Number(x.G) > 0) === idx;
+    })
+    .sort((a,b) => Number(b.G) - Number(a.G))
+    .map(d => `Zone ${d.zone_id} (G ${num(d.G,2)})`);
+  return { busy, queue };
+}
+
+function renderInspector(state) {
+  const el = $("inspector");
+  const { busy, queue } = inspectorStatus(state);
+  if (busy) {
+    el.className = "inspector busy";
+    el.innerHTML = `Inspector busy at Zone ${busy.zone} — ${busy.leftMin} min left` +
+      `<div class="queue">Queue: ${queue.length ? queue.map(q => `<b>${q}</b>`).join(" · ") : "<b>none with G&gt;0</b>"}</div>`;
+  } else {
+    el.className = "inspector free";
+    el.innerHTML = `Inspector free` +
+      `<div class="queue">Next (G&gt;0): ${queue.length ? queue.map(q => `<b>${q}</b>`).join(" · ") : "<b>none</b>"}</div>`;
+  }
+}
+
+function renderBanner(state) {
+  const silent = silentZones(state);
+  const banner = $("netBanner");
+  const faultReason = (state.decisions || []).slice(-12).some(d => String(d.reason||"").includes("gateway"));
+  if (silent.length >= 2 || faultReason) {
+    banner.classList.add("on");
+    const now = parseUtc(state.utc) ?? Date.now();
+    let oldest = null;
+    for (const id of silent) {
+      const age = Number(state.zones[id]?.age_s);
+      if (!Number.isFinite(age)) continue;
+      const t = now - age * 1000;
+      if (oldest == null || t < oldest) oldest = t;
+    }
+    const since = oldest != null
+      ? new Date(oldest).toISOString().slice(11, 16)
+      : "—";
+    banner.textContent = silent.length >= 2
+      ? `All zones silent since ${since} — network fault, no inspection sent`
+      : `Network fault flagged — no inspection sent`;
+  } else {
+    banner.classList.remove("on");
+  }
+}
+
+function renderCards(state) {
+  const silent = silentZones(state);
+  const net = silent.length >= 2;
+  const box = $("cards");
+  box.innerHTML = "";
+  for (const id of ["1","2","3"]) {
+    const z = state.zones?.[id];
+    if (!z) continue;
+    const dec = latestDecision(state, id);
+    const action = net ? "fault" : (dec?.action || "wait").toLowerCase();
+    const cardClass = action === "act" ? "act" : action === "query" ? "query" : action === "fault" ? "fault" : "wait";
+    const T = z.last?.T;
+    const RH = z.last?.RH;
+    const q = dec?.q ?? z.q;
+    const delta = dec?.delta ?? z.delta;
+    const age = z.age_s;
+    const pHat = z.p_hat ?? z.pHat ?? state.cfg?.zones?.[id]?.p_hat;
+    const link = (pHat != null && Number.isFinite(Number(pHat)))
+      ? `link ${(Number(pHat)*100).toFixed(0)}% loss`
+      : "link — (not exposed by API)";
+    const div = document.createElement("div");
+    div.className = `card ${cardClass}`;
+    div.innerHTML = `
+      <div class="zone-k">Zone ${id} · ${z.name || ""}</div>
+      <div class="headline">${headline(dec, net)}</div>
+      <div class="reason">${plainReason(dec, z, net)}</div>
+      <div class="metrics">
+        <div><span>Temperature</span><b>${num(T,1)} °C</b></div>
+        <div><span>Humidity</span><b>${num(RH,1)} %</b></div>
+        <div><span>Belief q</span><b>${num(q,2)}</b></div>
+        <div><span>Age Δ</span><b>${num(delta,0)} min</b></div>
+        <div><span>Last packet</span><b>${num(age,0)} s ago</b></div>
+        <div><span>Link</span><b>${link}</b></div>
+      </div>`;
+    box.appendChild(div);
+  }
+}
+
+function seriesTemps(state, zoneId) {
+  const s = state.zones?.[zoneId]?.series || [];
+  return s.map(p => ({ x: parseUtc(p.utc) ?? (p.t ? p.t*1000 : null), y: Number(p.T) }))
+          .filter(p => p.x != null && Number.isFinite(p.y));
+}
+
+function markers(state, action) {
+  return (state.decisions || [])
+    .filter(d => String(d.action).toLowerCase() === action)
+    .map(d => {
+      const z = state.zones?.[String(d.zone_id)];
+      const T = Number(z?.last?.T);
+      // use nearest series point at decision time if possible
+      let y = T;
+      const t = parseUtc(d.utc);
+      const ser = z?.series || [];
+      let best = null, bestDt = Infinity;
+      for (const p of ser) {
+        const pt = parseUtc(p.utc);
+        if (pt == null) continue;
+        const dt = Math.abs(pt - t);
+        if (dt < bestDt) { bestDt = dt; best = Number(p.T); }
+      }
+      if (Number.isFinite(best)) y = best;
+      return { x: t, y, zone: d.zone_id };
+    })
+    .filter(p => p.x != null && Number.isFinite(p.y));
+}
+
+function ensureChart() {
+  if (chart) return chart;
+  const ctx = $("tchart").getContext("2d");
+  chart = new Chart(ctx, {
+    type: "line",
+    data: { datasets: [] },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: "nearest", intersect: false },
+      scales: {
+        x: { type: "linear", ticks: { color: "#9aacbf", callback: v => new Date(v).toISOString().slice(11,19) }, grid: { color: "#243140" } },
+        y: { ticks: { color: "#9aacbf" }, grid: { color: "#243140" }, title: { display: true, text: "°C", color: "#9aacbf" } }
+      },
+      plugins: { legend: { labels: { color: "#e7eef6" } } }
+    }
+  });
+  return chart;
+}
+
+function renderChart(state) {
+  const c = ensureChart();
+  const limit = Number(state.zones?.["1"]?.limits?.T_max || 30);
+  const datasets = [];
+  for (const id of ["1","2","3"]) {
+    const pts = seriesTemps(state, id);
+    datasets.push({
+      label: `Zone ${id}`,
+      data: pts,
+      borderColor: ZONE_COLORS[id],
+      backgroundColor: ZONE_COLORS[id],
+      pointRadius: 0,
+      borderWidth: 2,
+      tension: 0.15
+    });
+  }
+  // limit line
+  const allX = datasets.flatMap(d => d.data.map(p => p.x)).filter(Number.isFinite);
+  if (allX.length) {
+    const xmin = Math.min(...allX), xmax = Math.max(...allX);
+    datasets.push({
+      label: "Limit 30 °C",
+      data: [{x:xmin,y:limit},{x:xmax,y:limit}],
+      borderColor: PAPER.heat,
+      borderDash: [8,6],
+      pointRadius: 0,
+      borderWidth: 2
+    });
+  }
+  const acts = markers(state, "act");
+  const queries = markers(state, "query");
+  if (acts.length) {
+    datasets.push({
+      label: "Act",
+      data: acts,
+      showLine: false,
+      pointStyle: "star",
+      pointRadius: 9,
+      pointBackgroundColor: PAPER.act,
+      borderColor: PAPER.act
+    });
+  }
+  if (queries.length) {
+    datasets.push({
+      label: "Query",
+      data: queries,
+      showLine: false,
+      pointStyle: "triangle",
+      pointRadius: 8,
+      pointBackgroundColor: PAPER.query,
+      borderColor: "#ffffff"
+    });
+  }
+  // baseline band not exposed by live API — omit unless fields appear
+  c.data.datasets = datasets;
+  c.update("none");
+}
+
+function renderLog(state) {
+  const rows = (state.decisions || []).slice().reverse();
+  const silent = silentZones(state);
+  const net = silent.length >= 2;
+  $("log").innerHTML = rows.map(d => {
+    const z = state.zones?.[String(d.zone_id)];
+    const words = plainReason(d, z, net && silent.includes(String(d.zone_id)));
+    const a = (d.action || "wait").toLowerCase();
+    return `<tr>
+      <td>${fmtClock(d.utc)}</td>
+      <td>${d.zone_id}</td>
+      <td><span class="pill ${a}">${a}</span></td>
+      <td>${words}</td>
+      <td>${num(d.q,2)}</td>
+      <td>${num(d.delta,0)}</td>
+      <td>${num(d.evi,2)}</td>
+      <td>${num(d.G,2)}</td>
+    </tr>`;
+  }).join("");
+}
+
+function renderAll(state) {
+  lastState = state;
+  $("clock").textContent = mode === "replay"
+    ? `Replay clock ${fmtClock(state.utc)} · session ${state.session || "—"}`
+    : `Live ${fmtClock(state.utc)} · session ${state.session || "—"}`;
+  $("meta").textContent = mode === "replay"
+    ? "REPLAY · display-only reconstruction from session CSVs"
+    : "LIVE · display-only reader of gateway /api/state · experiment undisturbed";
+  renderBanner(state);
+  renderInspector(state);
+  renderCards(state);
+  renderChart(state);
+  renderLog(state);
+}
+
+async function fetchLive() {
+  const base = $("gw").value.replace(/\/$/, "");
+  const r = await fetch(base + "/api/state", { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+
+async function fetchReplayState() {
+  const r = await fetch("/api/state", { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+
+async function tick() {
+  try {
+    const state = mode === "replay" ? await fetchReplayState() : await fetchLive();
+    renderAll(state);
+  } catch (e) {
+    $("clock").textContent = `No state: ${e.message}`;
+  }
+}
+
+function setMode(m) {
+  mode = m;
+  $("modeTag").textContent = m.toUpperCase();
+  $("modeTag").className = "mode-tag" + (m === "replay" ? " replay" : "");
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(tick, m === "replay" ? 500 : 2000);
+  tick();
+}
+
+$("btnLive").onclick = () => setMode("live");
+$("btnReplayHint").onclick = () => {
+  alert("Start replay with:\\npython console/replay_server.py data/DHT_heldout1_pi/from_pi --speed 30\\nthen open the URL it prints (this page served from that server).");
+  setMode("replay");
+};
+$("btnSeek").onclick = async () => {
+  const utc = $("seekUtc").value.trim();
+  if (!utc) return;
+  await fetch("/api/replay/seek", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ utc })
+  });
+  tick();
+};
+$("speed").onchange = async () => {
+  await fetch("/api/replay/speed", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ speed: Number($("speed").value) })
+  });
+};
+$("btnPlay").onclick = async () => {
+  await fetch("/api/replay/toggle", { method: "POST" });
+  tick();
+};
+$("btnExport").onclick = () => {
+  if (!lastState) return;
+  const rows = [["utc","zone","action","reason_words","q","delta","evi","G"]];
+  const silent = silentZones(lastState);
+  const net = silent.length >= 2;
+  for (const d of (lastState.decisions || []).slice().reverse()) {
+    const z = lastState.zones?.[String(d.zone_id)];
+    rows.push([
+      d.utc, d.zone_id, d.action,
+      plainReason(d, z, net && silent.includes(String(d.zone_id))),
+      d.q, d.delta, d.evi, d.G
+    ]);
+  }
+  const csv = rows.map(r => r.map(x => `"${String(x ?? "").replaceAll('"','""')}"`).join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `operator_decisions_${Date.now()}.csv`;
+  a.click();
+};
+
+// Auto-detect replay host (same origin has /api/replay/meta)
+fetch("/api/replay/meta").then(r => {
+  if (r.ok) setMode("replay");
+  else setMode("live");
+}).catch(() => setMode("live"));
+</script>
+</body>
+</html>

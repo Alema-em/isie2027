@@ -3,6 +3,9 @@ __pycache__/
 secrets.h
 *.zip
 
+# Operator console screenshot captures (local only)
+console/screens/
+
 # Kept on this machine. Not part of the public code tree.
 data/
 docs/
