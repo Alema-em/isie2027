@@ -1,0 +1,91 @@
+p,seed,policy,FD,acts,queries,hours
+0.0,0,BAJIS fixed,6,6,2,5.9
+0.0,0,BAJIS learned,1,1,2,5.9
+0.0,0,Threshold,5,5,0,5.9
+0.0,1,BAJIS fixed,6,6,2,5.9
+0.0,1,BAJIS learned,1,1,2,5.9
+0.0,1,Threshold,5,5,0,5.9
+0.0,2,BAJIS fixed,6,6,2,5.9
+0.0,2,BAJIS learned,1,1,2,5.9
+0.0,2,Threshold,5,5,0,5.9
+0.0,3,BAJIS fixed,6,6,2,5.9
+0.0,3,BAJIS learned,1,1,2,5.9
+0.0,3,Threshold,5,5,0,5.9
+0.0,4,BAJIS fixed,6,6,2,5.9
+0.0,4,BAJIS learned,1,1,2,5.9
+0.0,4,Threshold,5,5,0,5.9
+0.0,5,BAJIS fixed,6,6,2,5.9
+0.0,5,BAJIS learned,1,1,2,5.9
+0.0,5,Threshold,5,5,0,5.9
+0.0,6,BAJIS fixed,6,6,2,5.9
+0.0,6,BAJIS learned,1,1,2,5.9
+0.0,6,Threshold,5,5,0,5.9
+0.0,7,BAJIS fixed,6,6,2,5.9
+0.0,7,BAJIS learned,1,1,2,5.9
+0.0,7,Threshold,5,5,0,5.9
+0.0,8,BAJIS fixed,6,6,2,5.9
+0.0,8,BAJIS learned,1,1,2,5.9
+0.0,8,Threshold,5,5,0,5.9
+0.0,9,BAJIS fixed,6,6,2,5.9
+0.0,9,BAJIS learned,1,1,2,5.9
+0.0,9,Threshold,5,5,0,5.9
+0.1,0,BAJIS fixed,5,5,16,5.9
+0.1,0,BAJIS learned,1,1,15,5.9
+0.1,0,Threshold,5,5,0,5.9
+0.1,1,BAJIS fixed,5,5,14,5.9
+0.1,1,BAJIS learned,0,0,13,5.9
+0.1,1,Threshold,5,5,0,5.9
+0.1,2,BAJIS fixed,6,6,19,5.9
+0.1,2,BAJIS learned,1,1,18,5.9
+0.1,2,Threshold,5,5,0,5.9
+0.1,3,BAJIS fixed,4,4,18,5.9
+0.1,3,BAJIS learned,0,0,15,5.9
+0.1,3,Threshold,5,5,0,5.9
+0.1,4,BAJIS fixed,4,4,22,5.9
+0.1,4,BAJIS learned,0,0,21,5.9
+0.1,4,Threshold,5,5,0,5.9
+0.1,5,BAJIS fixed,4,4,21,5.9
+0.1,5,BAJIS learned,0,0,20,5.9
+0.1,5,Threshold,5,5,0,5.9
+0.1,6,BAJIS fixed,5,5,27,5.9
+0.1,6,BAJIS learned,1,1,26,5.9
+0.1,6,Threshold,5,5,0,5.9
+0.1,7,BAJIS fixed,4,4,25,5.9
+0.1,7,BAJIS learned,0,0,23,5.9
+0.1,7,Threshold,5,5,0,5.9
+0.1,8,BAJIS fixed,6,6,25,5.9
+0.1,8,BAJIS learned,1,1,24,5.9
+0.1,8,Threshold,5,5,0,5.9
+0.1,9,BAJIS fixed,6,6,24,5.9
+0.1,9,BAJIS learned,1,1,24,5.9
+0.1,9,Threshold,5,5,0,5.9
+0.3,0,BAJIS fixed,5,5,61,5.9
+0.3,0,BAJIS learned,1,1,56,5.9
+0.3,0,Threshold,5,5,0,5.9
+0.3,1,BAJIS fixed,6,6,56,5.9
+0.3,1,BAJIS learned,1,1,52,5.9
+0.3,1,Threshold,5,5,0,5.9
+0.3,2,BAJIS fixed,5,5,64,5.9
+0.3,2,BAJIS learned,1,1,58,5.9
+0.3,2,Threshold,5,5,0,5.9
+0.3,3,BAJIS fixed,5,5,67,5.9
+0.3,3,BAJIS learned,1,1,62,5.9
+0.3,3,Threshold,5,5,0,5.9
+0.3,4,BAJIS fixed,5,5,64,5.9
+0.3,4,BAJIS learned,1,1,59,5.9
+0.3,4,Threshold,5,5,0,5.9
+0.3,5,BAJIS fixed,5,5,73,5.9
+0.3,5,BAJIS learned,1,1,68,5.9
+0.3,5,Threshold,4,4,0,5.9
+0.3,6,BAJIS fixed,5,5,70,5.9
+0.3,6,BAJIS learned,1,1,68,5.9
+0.3,6,Threshold,5,5,0,5.9
+0.3,7,BAJIS fixed,5,5,75,5.9
+0.3,7,BAJIS learned,1,1,70,5.9
+0.3,7,Threshold,5,5,0,5.9
+0.3,8,BAJIS fixed,5,5,78,5.9
+0.3,8,BAJIS learned,1,1,73,5.9
+0.3,8,Threshold,5,5,0,5.9
+0.3,9,BAJIS fixed,5,5,65,5.9
+0.3,9,BAJIS learned,1,1,63,5.9
+0.3,9,Threshold,5,5,0,5.9
