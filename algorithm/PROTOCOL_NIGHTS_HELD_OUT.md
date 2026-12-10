@@ -112,3 +112,25 @@ Evaluation is growing through Fri: held-out nights + optional Intel scaling para
 **Acceptance (run before tagging `heldout-v2`):** dry heat 40 °C @ 10 % RH → Act within 2 steps; power-off still `failed_query` near step 9; all-zone silence → 0 Acts; slow +3 °C ramp → 0 `high_risk` Acts.
 
 **Eval hygiene:** `DHT_heldout1_pi` scored under v1 stays the live v1 result. A v2 **replay** of that night is labelled **DEVELOPMENT / diagnostic only**. New live sessions on v2 only: `DHT_lab1`, `DHT_night2`, `DHT_night3`.
+
+## heldout-v2.1 (pre-registered 10 Dec morning; Alema-approved STOP fix)
+
+**Measured failure (DEVELOPMENT replay of `DHT_heldout1_pi` on tag `heldout-v2`):** zone-2 unplug `22:17–22:23Z` never received a `failed_query` Act; base live Act was at `22:21:07Z`. Heat Acts still worked.
+
+**Diagnosis (step log 22:15–22:27Z, not correlated silence):** throughout the unplug, `m_t=1` (only z2 silent) and `network_fault=0`. No Query was issued on z2: online `p̂≈0.92` so `p_rep≈0.21` and `EVI∈[0.01,0.038] < C_q=0.05`, so `n_i` stayed 0 and the ladder never escalated. Root cause: `note_seq_gap` on a 60 s grid / multi-packet firmware (~12 packets/min) counted ~11 skipped seqs per minute as link losses and drove `p̂→1`. Coincidental single-minute gaps on a second zone would also have been enough to trip the old `S≥2` (any `Δ≥1`) network-fault rule and starve a real single-node unplug; that is a second, related hazard.
+
+**Locked v2.1 rules (no other knob changes):**
+
+| Change | Spec |
+|--------|------|
+| (a) Link `p̂` from seq gaps | One arrival may count **at most one** lost trial for skipped seqs (`losses = min(step-1, 1)`), plus the successful trial for the arrival. Matches the held-out 1 report / decision step contract; multi-packet firmware or minute-grid replay must not drive `p̂→1`. |
+| (b) Network-fault / correlated silence | Active only if **all** zones are silent this step (`Δ≥1`), **or** at least two zones each have `Δ≥2` (missed ≥2 consecutive steps). A single coincidental one-minute gap on a neighbour must not suppress Query/Act on a true unplug. |
+
+**Acceptance (run before tagging `heldout-v2.1`):**
+1. Replay `DHT_heldout1_pi` (from_pi_final): both unplugs → `failed_query` Act within 5 min.
+2. All zones silent 15 min → 0 Acts.
+3. One zone silent + random single-minute gaps on another (1 report/min elsewhere) → still Act within 5 min on the silent zone.
+4. 40 °C dry heat → Act within 2 steps.
+5. Prior heldout-v2 acceptance tests still pass.
+
+**Eval hygiene:** tag `heldout-v2` stays frozen historical; live session 2+ use **`heldout-v2.1`**. DEVELOPMENT replays of heldout1 must state the tag.
