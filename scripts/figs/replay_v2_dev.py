@@ -500,7 +500,7 @@ def main() -> None:
                 label=label,
             ),
             score_policy(
-                "BAJIS v2 (replay DEVELOPMENT)",
+                "BAJIS v2.1 (replay DEVELOPMENT)",
                 v2_acts,
                 heats,
                 unplugs,
