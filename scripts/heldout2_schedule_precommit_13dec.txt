@@ -1,0 +1,8 @@
+DHT_heldout2 schedule pre-commitment (2026-12-13)
+seed=140523903 (int of HEAD short 860397f)
+local window=2026-12-13 02:50 .. 05:50 (UAE UTC+4)
+file=data/DHT_heldout2/schedule.csv (gitignored)
+SHA256=4C55C118858EB7F2131A5FE243D0615EC6FF26B973BC90FBA44BC9160B22D556
+tag_for_run=heldout-v2.1
+session=DHT_heldout2
+folder_on_pi=~/isie2027_v2_1
