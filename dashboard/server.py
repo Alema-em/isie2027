@@ -103,6 +103,10 @@ class Store:
         self.rx_path = self.data_root / "rx_log.csv"
         self.dec_path = self.data_root / "decisions.csv"
         self.q_path = self.data_root / "queries.csv"
+        # heldout-v2.2: poll even when all nodes are silent (AP-off).
+        # Started from main() (and timer selftest); unit selftests leave it off.
+        self._stop_timer = threading.Event()
+        self._timer: threading.Thread | None = None
         self.open_session(session or str(self.cfg.get("session", "DHT_disturb")))
 
     def _reset_beliefs(self) -> None:
@@ -153,6 +157,32 @@ class Store:
     def save_cfg(self) -> None:
         CFG_PATH.write_text(json.dumps(self.cfg, indent=2), encoding="utf-8")
         self._reset_beliefs()
+
+    def start_decision_timer(self, interval_s: float = 5.0) -> None:
+        """heldout-v2.2: daemon thread → _maybe_step every interval_s (rate-limited to decision_s)."""
+        if self._timer is not None and self._timer.is_alive():
+            return
+        self._stop_timer.clear()
+
+        def _loop() -> None:
+            # First wake shortly so a silent start still steps within decision_s.
+            while not self._stop_timer.wait(interval_s):
+                with self.lock:
+                    now = time.time()
+                    self._tick_pending(now)
+                    self._maybe_step()
+
+        self._timer = threading.Thread(
+            target=_loop, name="decision_timer", daemon=True
+        )
+        self._timer.start()
+
+    def stop_decision_timer(self) -> None:
+        self._stop_timer.set()
+        t = self._timer
+        if t is not None and t.is_alive():
+            t.join(timeout=2.0)
+        self._timer = None
 
     @staticmethod
     def _ensure_csv(path: Path, fields: list[str]) -> None:
@@ -524,10 +554,11 @@ def main() -> None:
         drop_p=args.drop_p,
         drop_seed=args.drop_seed,
     )
+    store.start_decision_timer(interval_s=5.0)
     print("Dashboard http://0.0.0.0:8080  (HTTP ingest, no MQTT broker)")
     print(
         f"Logging under {store.data_root}  health={'on' if store.health else 'off'}  "
-        f"drop_p={store.drop_p}"
+        f"drop_p={store.drop_p}  decision_timer=5s"
     )
     app.run(host="0.0.0.0", port=8080, threaded=True)
 

@@ -6,6 +6,7 @@
 4. With health on, a second step at 21 C / 100 % RH does not Act.
 5. A fresh report clears a fail streak, so the zone is not dispatched.
 6. When ≥2 zones are silent, query timeouts do not grow the fail streak.
+7. heldout-v2.2: with no packets, the decision timer still writes one row/zone per decision_s.
 """
 
 from __future__ import annotations
@@ -202,6 +203,36 @@ def test_report_clears_fail(folder: Path) -> None:
     print("SELFTEST fresh report: fail cleared, not Act")
 
 
+def test_timer_steps_while_silent(folder: Path) -> None:
+    """heldout-v2.2: with no packets, the timer still produces one row/zone per decision_s.
+
+    Accelerated: decision_s=1.0 for ~12 s of silence ≈ 10+ steps (same contract as
+    10 min at decision_s=60). Live acceptance remains one row/zone/minute.
+    """
+    store = server.Store(data_root=folder, session="timer_silent", health=True, persist_cfg=False)
+    store.cfg["decision_s"] = 1.0
+    store.last_step = time.time() - 2.0
+    before = len(_rows(store.dec_path))
+    store.start_decision_timer(interval_s=0.2)
+    try:
+        time.sleep(12.0)
+    finally:
+        store.stop_decision_timer()
+    rows = _rows(store.dec_path)
+    after = len(rows)
+    gained = after - before
+    assert gained >= 30, (gained, "expected >=10 steps x 3 zones")
+    by_zone = {}
+    for r in rows[before:]:
+        by_zone[r["zone_id"]] = by_zone.get(r["zone_id"], 0) + 1
+    for z in ("1", "2", "3"):
+        assert by_zone.get(z, 0) >= 10, by_zone
+    print(
+        f"SELFTEST timer-silent: {gained} decision rows in ~12 s "
+        f"(decision_s=1; zones={by_zone})"
+    )
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -211,6 +242,7 @@ def main() -> None:
         test_stale_reply(root / "c")
         test_health(root / "d")
         test_report_clears_fail(root / "e")
+        test_timer_steps_while_silent(root / "f")
     print("SELFTEST OK")
 
 
