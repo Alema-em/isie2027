@@ -134,3 +134,22 @@ Evaluation is growing through Fri: held-out nights + optional Intel scaling para
 5. Prior heldout-v2 acceptance tests still pass.
 
 **Eval hygiene:** tag `heldout-v2` stays frozen historical; live session 2+ use **`heldout-v2.1`**. DEVELOPMENT replays of heldout1 must state the tag.
+
+## heldout-v2.2 (pre-registered 13 Dec; Alema-approved)
+
+**Measured failure (live `DHT_heldout2` on tag `heldout-v2.1`):** `dashboard/server.py` runs a decision step only inside `_maybe_step()`, which is called when a packet is ingested (and possibly from API requests). There is **no timer**. When all nodes are silent (Wi-Fi AP off), the gateway writes **no** decisions. Observed gap in `decisions.csv`: `23:33:31Z` → `23:47:54Z` (14.4 min) covering the whole AP-off window. Therefore “0 dispatches during the outage” on the live gateway is **not** evidence for the network-fault rule — the rule was never evaluated live. (heldout1 shows the same class of gaps inside AP-off.)
+
+**Held-out timer replay (before this code change):** `scripts/figs/replay_heldout2_timer.py` on frozen `heldout-v2.1` already scores a 60 s grid whether or not packets arrive; that replay is labelled **held-out replay, timer-driven** and must not be confused with live packet-driven evidence.
+
+**Locked v2.2 rule (no other change to rules or parameters):**
+
+| Change | Spec |
+|--------|------|
+| Timer-driven decision step | A background **daemon thread** calls the existing decision step every **5 s**. `_maybe_step()` already rate-limits to `decision_s` (60 s). Hold `self.lock` the same way packet ingest does. No change to BAJIS / belief / network-fault / Query protocol / knobs. |
+
+**Acceptance (before tagging `heldout-v2.2`):**
+1. All nodes silent ≥10 min → `decisions.csv` still gets one row per zone per `decision_s` minute.
+2. Prior `selftest_gateway.py` cases still pass (`SELFTEST OK`).
+3. DHT_heldout1 / heldout2 **timer replays** unchanged (replay scripts import frozen tags; live timer does not alter them).
+
+**Eval hygiene:** tags `heldout-v2.1` and earlier stay frozen. Live session 3+ use **`heldout-v2.2`**. Paper claims about Acts during a live AP-off require a v2.2 (or later) session.
