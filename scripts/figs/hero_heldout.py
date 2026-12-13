@@ -30,7 +30,7 @@ for e in ev:
     if e["start_or_end"] == "start": op[key] = (e["zone"], ts(e["utc_time"]))
     else:
         z, a = op.pop(key); b = ts(e["utc_time"])
-        {"dry_heat": heats, "gateway_stop": outages}.get(e["kind"], unplugs).append((e["note"], z, a, b))
+        {"dry_heat": heats, "gateway_stop": outages, "heat_unplug": unplugs, "node_unplug": unplugs}.get(e["kind"], []).append((e["note"], z, a, b))
 def k_of(t): return int((minute(t) - t0).total_seconds() // 60)
 def run_baseline(watchdog):
     last = {z: None for z in zones}; silent = {z: 0 for z in zones}; busy = 0; acts = []
@@ -47,7 +47,7 @@ def run_baseline(watchdog):
         busy = max(0, busy - 1)
     return acts
 live = [(k_of(ts(d["utc"])), d["zone_id"]) for d in dec if d["action"] == "act"]
-pol = {"Threshold": run_baseline(False), "Threshold + watchdog": run_baseline(True), "BAJIS v1 (live)": live}
+pol = {"Threshold": run_baseline(False), "Threshold + watchdog": run_baseline(True), "BAJIS live": live}
 rows = []
 for name, acts in pol.items():
     used = set()
