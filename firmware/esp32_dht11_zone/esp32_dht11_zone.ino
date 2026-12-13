@@ -84,8 +84,14 @@ void pollCmd() {
   http.setTimeout(1500);
   if (http.GET() == 200) {
     String payload = http.getString();
-    StaticJsonDocument<128> doc;
-    if (!deserializeJson(doc, payload) && strcmp(doc["cmd"] | "", "query") == 0) {
+    StaticJsonDocument<512> doc;
+    DeserializationError err = deserializeJson(doc, payload);
+    if (err) {
+      Serial.print("CMD_JSON_ERR ");
+      Serial.print(err.c_str());
+      Serial.print(" len=");
+      Serial.println(payload.length());
+    } else if (strcmp(doc["cmd"] | "", "query") == 0) {
       query_qid = doc["qid"] | 0;
       query_pending = true;
     }
