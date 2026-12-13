@@ -1,8 +1,9 @@
 DHT_heldout3 schedule pre-commitment (2026-12-13)
 seed=206760881 (int of HEAD short c52ebb1 at v2.2 implement commit)
-local T0=2026-12-13 05:00 (UAE UTC+4); relative offsets fixed in Task 3
+local T0=2026-12-13 05:10 (UAE UTC+4); relative offsets fixed in Task 3
+  (T0 slipped from 05:00 after zone-3 flash)
 file=data/DHT_heldout3/schedule.csv (gitignored)
-SHA256=1C3F75633BD70CE51ED6B7B654BC7A349B9F63A04B8AA9C4A9A6A8F138A167E9
+SHA256=1B27785110C545803B3B86E1F9BC4F320B7E02541EA9A12438A7A96478573980
 tag_for_run=heldout-v2.2
 session=DHT_heldout3
 folder_on_pi=~/isie2027_v2_2
