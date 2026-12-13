@@ -18,7 +18,7 @@ C = dict(T="#0072B2", q="#CC79A7", heat="#E69F00", unplug="#555555", ap="#56B4E9
 plt.rcParams.update({"font.size": 7, "font.family": "serif", "axes.linewidth": 0.5, "pdf.fonttype": 42,
                      "xtick.major.width": 0.5, "ytick.major.width": 0.5, "xtick.major.size": 2.5, "ytick.major.size": 2.5})
 fig = plt.figure(figsize=(7.16, 4.35))
-gs = fig.add_gridspec(4, 1, height_ratios=[1, 1, 1, 0.95], hspace=0.09)
+gs = fig.add_gridspec(4, 1, height_ratios=[1, 1, 1, 1.15], hspace=0.09)
 axs = [fig.add_subplot(gs[i]) for i in range(4)]
 for a in axs[1:]: a.sharex(axs[0])
 op = {}; win = []
@@ -46,7 +46,7 @@ for i, z in enumerate(["1", "2", "3"]):
     ax.plot(X, Y, color=C["T"], lw=0.8, zorder=3)
     ax.axhline(30, color="k", lw=0.45, ls=(0, (2, 2)), zorder=2)
     ax.set_ylim(15, 50); ax.set_yticks([20, 30, 40])
-    ax.text(0.004, 0.93, names[z], transform=ax.transAxes, fontsize=7, va="top", fontweight="bold",
+    ax.text(0.004, 0.05, names[z], transform=ax.transAxes, fontsize=6.5, va="bottom", fontweight="bold",
             bbox=dict(facecolor="white", edgecolor="none", pad=0.6, alpha=0.85), zorder=6)
     ax.set_ylabel("°C", labelpad=1)
     a2 = ax.twinx()
@@ -62,7 +62,9 @@ for i, z in enumerate(["1", "2", "3"]):
     plt.setp(ax.get_xticklabels(), visible=False)
 # bottom: who dispatched when
 ax = axs[3]; shade(ax, None)
-pols = [("Threshold", "Threshold"), ("Threshold + watchdog", "Watchdog"), ("BAJIS live", LIVE)]
+import os
+POLS = os.environ.get("POLS")
+pols = [tuple(x.split("=")) for x in POLS.split(";")] if POLS else [("Threshold", "Threshold"), ("Threshold + watchdog", "Watchdog"), ("BAJIS live", LIVE)]
 outs = [(a, b) for kind, _, a, b in win if kind == "gateway_stop"]
 for row, (key, lab) in enumerate(pols):
     y = len(pols) - 1 - row
