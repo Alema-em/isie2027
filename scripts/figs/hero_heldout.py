@@ -74,3 +74,8 @@ w = csv.DictWriter(open(OUT, "w", newline=""), fieldnames=list(rows[0]))
 w.writeheader(); w.writerows(rows)
 for r in rows: print(r)
 print("grid", t0, "->", t1, "minutes", n, "heats", len(heats), "unplugs", [u[0] for u in unplugs], "outages", len(outages))
+# per-dispatch listing for figures
+with open(OUT.replace(".csv", "_acts.csv"), "w", newline="") as f:
+    ww = csv.writer(f); ww.writerow(["policy", "utc_minute", "zone"])
+    for name, acts in pol.items():
+        for k, z in acts: ww.writerow([name, grid[k].strftime("%Y-%m-%dT%H:%M"), z])
